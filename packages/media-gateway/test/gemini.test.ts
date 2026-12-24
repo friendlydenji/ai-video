@@ -72,7 +72,7 @@ describe("GeminiImageAdapter", () => {
     });
     expect(calls[0]?.body).toEqual({
       contents: [{ role: "user", parts: [{ inlineData: { mimeType: "image/jpeg", data: b64([5]) } }, { text: "kedi" }] }],
-      generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "9:16" } },
+      generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "9:16", imageSize: "2K" } },
     });
     expect(adapter).toMatchObject({ id: "gemini:img", qualityPrior: 0.8, local: false, priceSource: { checked: "2026-10-18" } });
   });

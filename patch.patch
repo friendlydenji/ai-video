@@ -1,0 +1,56 @@
+diff --git a/packages/media-gateway/src/providers/gemini.ts b/packages/media-gateway/src/providers/gemini.ts
+index f8ac84f..2287da8 100644
+--- a/packages/media-gateway/src/providers/gemini.ts
++++ b/packages/media-gateway/src/providers/gemini.ts
+@@ -88,7 +88,7 @@ export class GeminiImageAdapter implements ProviderAdapter {
+           contents: [{ role: "user", parts }],
+           generationConfig: {
+             responseModalities: ["IMAGE"],
+-            imageConfig: { aspectRatio: req.aspectRatio ?? "16:9" },
++            imageConfig: { aspectRatio: req.aspectRatio ?? "16:9", imageSize: "2K" },
+           },
+         }),
+         signal: ctx.signal,
+diff --git a/packages/media-gateway/test/gemini.test.ts b/packages/media-gateway/test/gemini.test.ts
+index cffc9b5..8ac8ad1 100644
+--- a/packages/media-gateway/test/gemini.test.ts
++++ b/packages/media-gateway/test/gemini.test.ts
+@@ -72,7 +72,7 @@ describe("GeminiImageAdapter", () => {
+     });
+     expect(calls[0]?.body).toEqual({
+       contents: [{ role: "user", parts: [{ inlineData: { mimeType: "image/jpeg", data: b64([5]) } }, { text: "kedi" }] }],
+-      generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "9:16" } },
++      generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "9:16", imageSize: "2K" } },
+     });
+     expect(adapter).toMatchObject({ id: "gemini:img", qualityPrior: 0.8, local: false, priceSource: { checked: "2026-10-18" } });
+   });
+diff --git a/packages/video/src/render.ts b/packages/video/src/render.ts
+index a127809..89310b5 100644
+--- a/packages/video/src/render.ts
++++ b/packages/video/src/render.ts
+@@ -57,6 +57,8 @@ const BROWSER_TIMEOUT_MS = 120_000;
+ const MAX_DEFAULT_CONCURRENCY = 2;
+ // Tarayıcı paralelliği x264'ü sınırlamaz: otomatik 34 thread ayrı bellek ayırıp malloc hatasıyla kapanabiliyordu.
+ const MAX_ENCODER_THREADS = 4;
++/** Sharper final video than Remotion defaults (JPEG 80, CRF 18); files get larger. */
++const VIDEO_QUALITY = { jpegQuality: 95, crf: 16 } as const;
+ 
+ /**
+  * Yalnız ses render'ı kare görüntüsü almaz, kareleri yalnız ses dizileri için değerlendirir: ilerlemede kare sayısının
+@@ -264,7 +266,7 @@ async function renderOnce(opts: RenderOptions, gl: OpenGlRenderer): Promise<stri
+       frameRange: opts.frameRange, outputLocation: temporary, cancelSignal,
+       concurrency: opts.concurrency ?? defaultConcurrency(), timeoutInMilliseconds: BROWSER_TIMEOUT_MS,
+       offthreadVideoCacheSizeInBytes: opts.videoCacheBytes ?? DEFAULT_VIDEO_CACHE_BYTES,
+-      ffmpegOverride: videoEncoding([]),
++      ffmpegOverride: videoEncoding([]), ...VIDEO_QUALITY,
+       onProgress: ({ progress }) => { tick(); opts.onProgress?.(progress); },
+     }));
+     await rename(temporary, opts.outputPath);
+@@ -310,6 +312,7 @@ async function renderOnce(opts: RenderOptions, gl: OpenGlRenderer): Promise<stri
+           outputLocation,
+           cancelSignal,
+           ffmpegOverride: videoEncoding(cuts),
++          ...VIDEO_QUALITY,
+           onProgress: ({ progress }) => (tick(), report(progress * (to - from))),
+         }),
+       );

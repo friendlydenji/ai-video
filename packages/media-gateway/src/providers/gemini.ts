@@ -88,7 +88,7 @@ export class GeminiImageAdapter implements ProviderAdapter {
           contents: [{ role: "user", parts }],
           generationConfig: {
             responseModalities: ["IMAGE"],
-            imageConfig: { aspectRatio: req.aspectRatio ?? "16:9" },
+            imageConfig: { aspectRatio: req.aspectRatio ?? "16:9", imageSize: "2K" },
           },
         }),
         signal: ctx.signal,

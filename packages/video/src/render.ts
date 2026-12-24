@@ -57,6 +57,8 @@ const BROWSER_TIMEOUT_MS = 120_000;
 const MAX_DEFAULT_CONCURRENCY = 2;
 // Tarayıcı paralelliği x264'ü sınırlamaz: otomatik 34 thread ayrı bellek ayırıp malloc hatasıyla kapanabiliyordu.
 const MAX_ENCODER_THREADS = 4;
+/** Sharper final video than Remotion defaults (JPEG 80, CRF 18); files get larger. */
+const VIDEO_QUALITY = { jpegQuality: 95, crf: 16 } as const;
 
 /**
  * Yalnız ses render'ı kare görüntüsü almaz, kareleri yalnız ses dizileri için değerlendirir: ilerlemede kare sayısının
@@ -268,7 +270,7 @@ async function renderOnce(opts: RenderOptions, gl: OpenGlRenderer): Promise<stri
       frameRange: opts.frameRange, outputLocation: temporary, cancelSignal,
       concurrency: opts.concurrency ?? defaultConcurrency(), timeoutInMilliseconds: BROWSER_TIMEOUT_MS,
       offthreadVideoCacheSizeInBytes: opts.videoCacheBytes ?? DEFAULT_VIDEO_CACHE_BYTES,
-      ffmpegOverride: videoEncoding([]),
+      ffmpegOverride: videoEncoding([]), ...VIDEO_QUALITY,
       onProgress: ({ progress }) => { tick(); opts.onProgress?.(progress); },
     }));
     await rename(temporary, opts.outputPath);
@@ -314,6 +316,7 @@ async function renderOnce(opts: RenderOptions, gl: OpenGlRenderer): Promise<stri
           outputLocation,
           cancelSignal,
           ffmpegOverride: videoEncoding(cuts),
+          ...VIDEO_QUALITY,
           onProgress: ({ progress }) => (tick(), report(progress * (to - from))),
         }),
       );
