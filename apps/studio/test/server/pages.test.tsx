@@ -81,6 +81,10 @@ vi.mock("../../src/app/new-episode-form", () => ({
     />
   ),
 }));
+vi.mock("../../src/app/production/workspace", () => ({
+  default: ({ localCreation, initialChannelName }: { localCreation: boolean; initialChannelName?: string }) =>
+    <div data-local-creation={String(localCreation)} data-channel-name={initialChannelName ?? ""} />,
+}));
 vi.mock("../../src/app/nav-menu", () => ({ NavMenu: () => <nav data-nav="" /> }));
 vi.mock("../../src/app/auto-refresh", () => ({ AutoRefresh: ({ everyMs }: { everyMs: number }) => <i data-refresh={everyMs} /> }));
 vi.mock("../../src/app/delete-episode", () => ({
@@ -481,13 +485,13 @@ describe("Karakterler sayfası", () => {
     await libraryCharacter("a", "Ada", "flat-explainer");
     await libraryCharacter("b", "Özel");
     await libraryCharacter("c", "Eski paket", "kaldirilmis-paket");
-    expect(await html(NewEpisodePage({ searchParams: Promise.resolve({}) }))).toContain('data-bank="Ada"');
+    expect(await html(NewEpisodePage({ searchParams: Promise.resolve({ ai: "paid" }) }))).toContain('data-bank="Ada"');
   });
 
   it("yeni bölüm formuna stil örnekleri gider; örnek yoksa boş", async () => {
-    expect(await html(NewEpisodePage({ searchParams: Promise.resolve({}) }))).toContain('data-samples=""');
+    expect(await html(NewEpisodePage({ searchParams: Promise.resolve({ ai: "paid" }) }))).toContain('data-samples=""');
     await putJson(fake.store, "library/style-samples.json", { noir: { character: "c.svg", source: "drawn", at: "t" }, pixel: { background: "b.svg", source: "library", at: "t" } });
-    expect(await html(NewEpisodePage({ searchParams: Promise.resolve({}) }))).toContain('data-samples="noir|pixel"');
+    expect(await html(NewEpisodePage({ searchParams: Promise.resolve({ ai: "paid" }) }))).toContain('data-samples="noir|pixel"');
   });
 });
 
@@ -515,32 +519,47 @@ describe("Geliştirici araçları sayfası", () => {
 });
 
 describe("Yeni bölüm sayfası", () => {
+  it("defaults to Local AI with an explicit Paid AI choice and preserves the series", async () => {
+    expect(await html(NewEpisodePage({ searchParams: Promise.resolve({}) }))).toContain('data-local-creation="true"');
+    expect(await html(NewEpisodePage({ searchParams: Promise.resolve({ ai: "local", kind: "footage" }) }))).toContain('data-local-creation="true"');
+    const local = await html(NewEpisodePage({ searchParams: Promise.resolve({ series: "Science" }) }));
+    expect(local).toContain('data-local-creation="true"');
+    expect(local).toContain('data-channel-name="Science"');
+    expect(local).toContain('href="/episodes/new?ai=paid&amp;series=Science"');
+    expect(text(local)).toContain("Local AI");
+    expect(text(local)).toContain("Paid AI");
+    expect(local).not.toContain("data-form=");
+    const paid = await html(NewEpisodePage({ searchParams: Promise.resolve({ ai: "paid" }) }));
+    expect(paid).toContain('data-form=""');
+    expect(paid).not.toContain("data-local-creation");
+    expect(paid).toContain('href="/episodes/new?ai=local"');
+  });
   it("başlık, geri bağlantısı, seriler (demo hariç) ve adresteki seri", async () => {
     fake.episodes = [ep("e1", {}, { series: "Osmanlı" }), ep("e2", {}, { series: "Demo", topic: "render demo" })];
-    const h = await html(NewEpisodePage({ searchParams: Promise.resolve({ series: "Osmanlı" }) }));
+    const h = await html(NewEpisodePage({ searchParams: Promise.resolve({ series: "Osmanlı", ai: "paid" }) }));
     expect(text(h)).toContain("Yeni bölüm");
     expect(text(h)).toContain("Bölümlere dön");
     expect(h).toContain('href="/"');
     expect(h).toContain('data-form="Osmanlı"');
     expect(h).toContain('data-initial="Osmanlı"');
     // Boş seri parametresi seri seçmez.
-    expect(await html(NewEpisodePage({ searchParams: Promise.resolve({ series: "" }) }))).toContain('data-initial=""');
+    expect(await html(NewEpisodePage({ searchParams: Promise.resolve({ series: "", ai: "paid" }) }))).toContain('data-initial=""');
   });
 
   it("iki sekme: konudan bölüm ve kendi görüntünden Short (?kind=footage)", async () => {
-    const topic = await html(NewEpisodePage({ searchParams: Promise.resolve({}) }));
-    expect(topic).toContain('href="/episodes/new?kind=footage"');
+    const topic = await html(NewEpisodePage({ searchParams: Promise.resolve({ ai: "paid" }) }));
+    expect(topic).toContain('href="/episodes/new?ai=paid&amp;kind=footage"');
     expect(topic).not.toContain("data-footage-form");
     const footage = await html(NewEpisodePage({ searchParams: Promise.resolve({ kind: "footage" }) }));
     expect(footage).toContain("data-footage-form");
     expect(footage).not.toContain("data-form=");
     expect(text(footage)).toContain("Kendi görüntünden Short");
-    expect(topic).toContain('href="/episodes/new?kind=youtube"');
+    expect(topic).toContain('href="/episodes/new?ai=paid&amp;kind=youtube"');
     const youtube = await html(NewEpisodePage({ searchParams: Promise.resolve({ kind: "youtube" }) }));
     expect(youtube).toContain("data-youtube-form");
     expect(youtube).not.toContain("data-footage-form");
     expect(text(youtube)).toContain("YouTube videosundan Short");
-    expect(topic).toContain('href="/episodes/new?kind=motion"');
+    expect(topic).toContain('href="/episodes/new?ai=paid&amp;kind=motion"');
     expect(topic).not.toContain("data-motion-form");
     const motion = await html(NewEpisodePage({ searchParams: Promise.resolve({ kind: "motion" }) }));
     expect(motion).toContain("data-motion-form");

@@ -35,6 +35,7 @@ export const EpisodeProductionOptions = z.object({
   sources: z.array(z.object({ id: ProductionId, revision: z.string().regex(/^[a-f0-9]{64}$/) })).max(12).default([]),
   overrides: ProductionOverrides.optional(),
   allowPaidDataSharing: z.boolean().default(false),
+  localOnly: z.boolean().default(false),
   render3d: z.boolean().default(false),
 }).strict();
 export type ProductionChannel = z.infer<typeof Channel>;

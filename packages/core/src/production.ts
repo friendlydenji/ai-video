@@ -51,6 +51,11 @@ const localDefaults: Partial<Record<ProductionCapability, ProductionRoute>> = {
   stt: local("local:whisper"),
 };
 
+export function hasPaidProductionRoutes(defaults: z.infer<typeof Routes>, ...stages: z.infer<typeof StageRoutes>[]): boolean {
+  return [defaults, ...stages.flatMap((routes) => Object.values(routes))]
+    .some((routes) => Object.values(routes).some((route) => route?.mode === "paid"));
+}
+
 export function productionRoute(profile: ProductionProfile, stage: string, capability: ProductionCapability, scene?: string): ProductionRoute | undefined {
   const atScene = scene === undefined ? undefined : profile.overrides.scenes[scene]?.[stage]?.[capability];
   return atScene ?? profile.overrides.stages[stage]?.[capability]

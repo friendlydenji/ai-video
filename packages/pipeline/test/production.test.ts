@@ -49,6 +49,22 @@ it("retrieves exact evidence with immutable revision, rights, and source offsets
   expect(episode.input.autoApprove).toBe(false);
 });
 
+it("keeps explicitly local creation free of paid routes, including existing drafts", async () => {
+  const { store, channel } = await setup();
+  const local = await createProductionEpisode(store, channel.id, { topic: "Local draft", localOnly: true });
+  expect(local.input.production?.allowPaidDataSharing).toBe(false);
+  expect(local.input.budgetUsd).toBe(0);
+  expect((await createProductionEpisode(store, channel.id, { topic: "Local draft", localOnly: true })).id).toBe(local.id);
+
+  const route = { mode: "paid", model: "anthropic:example" };
+  const paidChannel = await createProductionChannel(store, { name: "Paid", audience: "Beginners", language: "en", defaults: { llm: route } });
+  await expect(createProductionEpisode(store, paidChannel.id, { topic: "New local draft", localOnly: true })).rejects.toThrow("Local AI creation");
+  await expect(createProductionEpisode(store, channel.id, { topic: "Overrides", localOnly: true, overrides: { stages: { script: { llm: route } } } })).rejects.toThrow("Local AI creation");
+  await expect(createProductionEpisode(store, channel.id, { topic: "Consent", localOnly: true, allowPaidDataSharing: true })).rejects.toThrow("Local AI creation");
+  await createProductionEpisode(store, channel.id, { topic: "Paid existing", overrides: { stages: { script: { llm: route } } } });
+  await expect(createProductionEpisode(store, channel.id, { topic: "Paid existing", localOnly: true })).rejects.toThrow("Local AI creation");
+});
+
 it("rejects offline and credentialed source URL destinations before requesting data", () => {
   for (const value of ["http://example.org", "https://127.0.0.1/a", "https://[::1]/", "https://169.254.169.254", "https://user:pass@example.org", "https://example.org:8080"]) {
     expect(() => validatePublicSourceUrl(value)).toThrow("public HTTPS");

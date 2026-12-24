@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ProductionId, ProductionOverrides, ProductionProfile } from "@ys/core";
+import { hasPaidProductionRoutes, ProductionId, ProductionOverrides, ProductionProfile } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { EpisodeRepo, invalidateFrom, newEpisodeState, reviewAgain } from "./actions.ts";
 import { withBankChoice } from "./library.ts";
@@ -8,6 +8,13 @@ import { EpisodeProductionOptions, loadProductionChannel, retrieveProductionEvid
 import { initializeResearch } from "./research.ts";
 import type { EpisodeState } from "./state.ts";
 
+function assertLocalProfile(profile: ProductionProfile): void {
+  if (profile.allowPaidDataSharing || hasPaidProductionRoutes(profile.defaults, profile.channelStages,
+    profile.overrides.stages, ...Object.values(profile.overrides.scenes))) {
+    throw new Error("Local AI creation requires a local-only channel and local provider routes. Open Production to manage paid episodes.");
+  }
+}
+
 export async function createProductionEpisode(store: AssetStore, channelId: string, raw: unknown): Promise<EpisodeState> {
   const options = EpisodeProductionOptions.parse(raw);
   const channel = await loadProductionChannel(store, channelId);
@@ -15,6 +22,7 @@ export async function createProductionEpisode(store: AssetStore, channelId: stri
     channelId, defaults: channel.defaults, channelStages: channel.stages, budget: channel.budget, animationTargets: channel.animationTargets,
     overrides: options.overrides, allowPaidDataSharing: options.allowPaidDataSharing,
   });
+  if (options.localOnly) assertLocalProfile(profile);
   const state = newEpisodeState(await withBankChoice(store, {
     topic: options.topic, lang: channel.language, targetSec: channel.minutes * 60, tier: "economy",
     motionMode: "vector", aiClipRatio: 0.05, budgetUsd: 0, autoApprove: false,
@@ -31,7 +39,9 @@ export async function createProductionEpisode(store: AssetStore, channelId: stri
   const release = await acquireLock(store, state.id);
   try {
     if (await store.get(`episodes/${state.id}/state.json`)) {
-      return await new EpisodeRepo(store).load(state.id);
+      const existing = await new EpisodeRepo(store).load(state.id);
+      if (options.localOnly) assertLocalProfile(ProductionProfile.parse(existing.input.production));
+      return existing;
     }
     await initializeResearch(store, state.id, evidence);
     await new EpisodeRepo(store).save(state);

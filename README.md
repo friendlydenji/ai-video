@@ -28,7 +28,7 @@ What each kind asks for, the steps it goes through and what it delivers are unde
 
 ## Quick start
 
-You need **Node.js 24+**, **pnpm 11**, **FFmpeg**, and either a signed-in Claude Code installation or an `ANTHROPIC_API_KEY`. Add media-provider keys for the voice, image and video services you want to use. Docker is optional.
+You need **Node.js 24+**, **pnpm 11**, and **FFmpeg**. For the default Local AI episode mode, configure Ollama and VieNeu-TTS as described in [Knowledge Content Factory](#knowledge-content-factory). The classic Paid AI episode form uses a signed-in Claude Code installation or an `ANTHROPIC_API_KEY` and the media-provider keys you configure. Docker is optional.
 
 ```sh
 git clone https://github.com/ersinkoc/AI-Video-Factory.git
@@ -43,7 +43,7 @@ In PowerShell, use `Copy-Item .env.example .env` for the last step. Fill in your
 pnpm studio
 ```
 
-Open **<http://localhost:3100>**, create an episode and review its script and concept before production. For smooth in-browser episode playback, use `pnpm studio:build` followed by `pnpm studio:start`.
+Open **<http://localhost:3100>**, choose New episode and create a local draft or select Paid AI. Review the script and concept before production. For smooth in-browser episode playback, use `pnpm studio:build` followed by `pnpm studio:start`.
 
 To inspect your setup or try a local render without paid API calls:
 
@@ -358,7 +358,7 @@ Architecture decisions and planned work are in the [project plan](docs/PROJE_PLA
 
 ## Knowledge Content Factory
 
-Open **Production** in the local Studio. Create a channel with a language, audience, optional character-bank identity and voice. Import rights-cleared PDF, EPUB, plain text, Markdown or a public HTTPS page, then select source revisions when creating episode drafts. PDF extraction uses `pdftotext`. A topic can seed an episode without being treated as evidence.
+Open **New episode** in the local Studio. Local AI is the default and creates a Knowledge Content Factory draft with local provider routes. Choose Paid AI for the classic episode form and cost estimate, or open **Production** to configure local and paid providers per stage and scene. Create a channel with a language, audience, optional character-bank identity and voice. Import rights-cleared PDF, EPUB, plain text, Markdown or a public HTTPS page, then select source revisions when creating episode drafts. PDF extraction uses `pdftotext`. A topic can seed an episode without being treated as evidence.
 
 Run or resume drafts from the production queue. Use the episode editor for script, character references and preview approvals. Approve the storyboard in Production before generating scene media. The scene editor controls the animation engine and model overrides. The long episode creates three to five independently scripted vertical drafts for their own approvals and exports.
 

@@ -8,39 +8,67 @@ import { NewEpisodeForm } from "../../new-episode-form";
 import { FootageForm } from "../../footage-form";
 import { YoutubeForm } from "../../youtube-form";
 import { MotionForm } from "../../motion-form";
+import ProductionWorkspace from "../../production/workspace";
 
 export const dynamic = "force-dynamic";
 
-/**
- * Yeni bölüm sayfası: form tam genişlikte. "?series=Ad" ile açılırsa ayarlar o serinin son bölümünden dolar;
- * "?kind=footage" kendi görüntünden Short formunu, "?kind=youtube" YouTube videosundan Short analizini açar.
- */
-export default async function NewEpisodePage({ searchParams }: { searchParams: Promise<{ series?: string; kind?: string }> }) {
-  const [list, { t }, params, library, samples] = await Promise.all([repo().summaries(), getI18n(), searchParams, listLibraryCharacters(store()), loadStyleSamples(store())]);
-  const series = summarizeSeries(list.episodes.filter((e) => e.input.topic !== "render demo"));
-  // Karakter bankasından seçilebilenler: stili bir paketle yeniden kurulabilenler.
-  const bank = library.filter((c) => c.pack && stylePackOf(c.pack));
+export default async function NewEpisodePage({ searchParams }: { searchParams: Promise<{ series?: string; kind?: string; ai?: string }> }) {
+  const [{ t }, params] = await Promise.all([getI18n(), searchParams]);
+  const initialSeries = typeof params.series === "string" ? params.series : undefined;
   const footage = params.kind === "footage";
   const youtube = params.kind === "youtube";
   const motion = params.kind === "motion";
   const topic = !footage && !youtube && !motion;
+  const paid = params.ai === "paid" || (params.ai === undefined && !topic);
+  const paidTopic = paid && topic ? await paidTopicForm(initialSeries) : undefined;
+  const href = (ai: "local" | "paid", kind?: string) => {
+    const query = new URLSearchParams({ ai });
+    if (initialSeries) query.set("series", initialSeries);
+    if (kind) query.set("kind", kind);
+    return `/episodes/new?${query}`;
+  };
   const tab = (on: boolean) => `rounded-lg px-3 py-1.5 text-sm ${on ? "bg-accent/15 text-accent" : "text-muted hover:text-white"}`;
+  const modeCard = (on: boolean) => `rounded-xl border p-4 ${on ? "border-accent bg-accent/10" : "border-line bg-panel hover:border-muted"}`;
+
   return (
     <div className="grid gap-6">
-      <div className="grid gap-1">
+      <div className="grid gap-3">
         <Link href="/" className="flex w-fit items-center gap-1 text-sm text-muted hover:text-white">
           <ArrowLeft size={14} /> {t("form.back")}
         </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">{t(footage ? "footage.title" : youtube ? "youtube.title" : motion ? "film.title" : "form.title")}</h1>
-        <p className="text-sm text-muted">{t(footage ? "footage.subtitle" : youtube ? "youtube.subtitle" : motion ? "film.subtitle" : "form.subtitle")}</p>
-        <nav className="mt-2 flex gap-2">
-          <Link href="/episodes/new" className={tab(topic)} aria-current={topic ? "page" : undefined}>{t("footage.tab.topic")}</Link>
-          <Link href="/episodes/new?kind=footage" className={tab(footage)} aria-current={footage ? "page" : undefined}>{t("footage.tab.footage")}</Link>
-          <Link href="/episodes/new?kind=youtube" className={tab(youtube)} aria-current={youtube ? "page" : undefined}>{t("youtube.tab")}</Link>
-          <Link href="/episodes/new?kind=motion" className={tab(motion)} aria-current={motion ? "page" : undefined}>{t("film.tab")}</Link>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("form.title")}</h1>
+        <nav className="grid gap-3 sm:grid-cols-2" aria-label={t("form.aiMode")}>
+          <Link href={href("local")} aria-current={!paid ? "page" : undefined} className={modeCard(!paid)}>
+            <span className="block font-semibold">{t("form.localAI")}</span>
+            <span className="mt-1 block text-sm text-muted">{t("form.localAIHint")}</span>
+          </Link>
+          <Link href={href("paid")} aria-current={paid ? "page" : undefined} className={modeCard(paid)}>
+            <span className="block font-semibold">{t("form.paidAI")}</span>
+            <span className="mt-1 block text-sm text-muted">{t("form.paidAIHint")}</span>
+          </Link>
         </nav>
       </div>
-      {footage ? <FootageForm /> : youtube ? <YoutubeForm /> : motion ? <MotionForm /> : <NewEpisodeForm series={series} initialSeries={params.series || undefined} bank={bank} samples={samples} />}
+      {!paid ? <ProductionWorkspace localCreation initialChannelName={initialSeries} /> : <>
+        <div className="grid gap-1">
+          <p className="text-sm text-muted">{t("form.paidWarning")} <Link className="text-accent underline" href="/production">{t("form.advancedProduction")}</Link></p>
+          {!topic && <h2 className="text-xl font-semibold">{t(footage ? "footage.title" : youtube ? "youtube.title" : "film.title")}</h2>}
+          <p className="text-sm text-muted">{t(footage ? "footage.subtitle" : youtube ? "youtube.subtitle" : motion ? "film.subtitle" : "form.subtitle")}</p>
+          <nav className="mt-2 flex flex-wrap gap-2">
+            <Link href={href("paid")} className={tab(topic)} aria-current={topic ? "page" : undefined}>{t("footage.tab.topic")}</Link>
+            <Link href={href("paid", "footage")} className={tab(footage)} aria-current={footage ? "page" : undefined}>{t("footage.tab.footage")}</Link>
+            <Link href={href("paid", "youtube")} className={tab(youtube)} aria-current={youtube ? "page" : undefined}>{t("youtube.tab")}</Link>
+            <Link href={href("paid", "motion")} className={tab(motion)} aria-current={motion ? "page" : undefined}>{t("film.tab")}</Link>
+          </nav>
+        </div>
+        {footage ? <FootageForm /> : youtube ? <YoutubeForm /> : motion ? <MotionForm /> : paidTopic}
+      </>}
     </div>
   );
+}
+
+async function paidTopicForm(initialSeries?: string) {
+  const [list, library, samples] = await Promise.all([repo().summaries(), listLibraryCharacters(store()), loadStyleSamples(store())]);
+  const series = summarizeSeries(list.episodes.filter((e) => e.input.topic !== "render demo"));
+  const bank = library.filter((c) => c.pack && stylePackOf(c.pack));
+  return <NewEpisodeForm series={series} initialSeries={initialSeries || undefined} bank={bank} samples={samples} />;
 }

@@ -2,7 +2,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { ProductionId } from "@ys/core";
+import { hasPaidProductionRoutes, ProductionId } from "@ys/core";
 import { getJson } from "@ys/storage";
 import { ProductionSpending } from "@ys/media-gateway";
 import {
@@ -55,7 +55,9 @@ export async function GET(req: Request) {
       });
     }
     const channel = search.get("channel");
-    const channels = await listProductionChannels(db);
+    const allChannels = await listProductionChannels(db);
+    const channels = search.get("localOnly") === "1"
+      ? allChannels.filter(({ defaults, stages }) => !hasPaidProductionRoutes(defaults, stages)) : allChannels;
     if (channel && !channels.some(({ id }) => id === channel)) throw new Error("Production channel not found.");
     const states = (await repo().summaries()).episodes.filter((entry) => entry.productionChannelId && (!channel || entry.productionChannelId === channel));
     return Response.json({
