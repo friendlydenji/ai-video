@@ -83,6 +83,17 @@ describe("proxy: Stüdyo API'sine yalnız Stüdyo sayfası yazar", () => {
     }
   });
 
+  it("permits same-origin production uploads only for the source and audio actions", () => {
+    const headers = { host: "127.0.0.1:3100", origin: "http://127.0.0.1:3100",
+      "sec-fetch-site": "same-origin", "content-type": "multipart/form-data; boundary=production" };
+    for (const action of ["source", "audio"]) {
+      const path = `/api/production?action=${action}`;
+      expect(passed(call("POST", headers, path))).toBe(true);
+      expect(call("POST", { ...headers, origin: "https://evil.example", "sec-fetch-site": "cross-site" }, path).status).toBe(403);
+    }
+    expect(call("POST", headers, "/api/production?action=queue").status).toBe(415);
+  });
+
   it("JSON olmayan gövde 415 (çapraz 'basit' istek ön izinsiz gönderilemesin)", async () => {
     for (const h of [{ "content-type": "text/plain" }, {}] as Record<string, string>[]) {
       const res = call("POST", { "sec-fetch-site": "same-origin", ...h });

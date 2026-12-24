@@ -74,8 +74,6 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const origin = req.headers.get("origin");
-    if (origin && origin !== new URL(req.url).origin) return new Response("Cross-origin production request denied.", { status: 403 });
     const action = new URL(req.url).searchParams.get("action");
     const db = store();
     if (action === "source" || action === "audio") {

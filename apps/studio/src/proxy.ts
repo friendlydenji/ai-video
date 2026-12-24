@@ -52,6 +52,11 @@ export function proxy(req: NextRequest) {
   // Footage yüklemesi gövdeyi dosyanın kendisi olarak gönderir: yalnız bu uç noktada, yalnız izinli video/resim
   // türleri (bunlar "basit" istek türü değildir, çapraz kökenden önce izin sorulur; köken denetimi yukarıda).
   if (req.nextUrl.pathname === "/api/footage" && UPLOAD_MIME.has(type.split(";")[0]!.trim())) return NextResponse.next();
+  const productionUpload = req.nextUrl.pathname === "/api/production" &&
+    req.method === "POST" &&
+    ["source", "audio"].includes(req.nextUrl.searchParams.get("action") ?? "") &&
+    type.toLowerCase().startsWith("multipart/form-data;");
+  if (productionUpload) return NextResponse.next();
   if (!type.startsWith("application/json")) {
     return NextResponse.json({ error: "JSON gerekli" }, { status: 415 });
   }
