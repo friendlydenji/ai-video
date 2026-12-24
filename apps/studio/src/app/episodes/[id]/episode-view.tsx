@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorKey } from "../../../lib/errors";
 import type { MessageKey } from "../../../lib/i18n";
-import { kindLabel } from "../../../lib/episode-kind";
+import { kindLabel, productionIsLocal } from "../../../lib/episode-kind";
 import type { EpisodeResponse, EpisodeStatusResponse } from "../../../lib/types";
 import { useI18n } from "../../locale-provider";
 import { ActivityLine, ActivityTab } from "./activity";
@@ -268,7 +268,8 @@ function SeriesTag({ series, act }: { series?: string; act: Act }) {
 function Header({ data, act }: { data: EpisodeResponse; act: Act }) {
   const { t, fmt } = useI18n();
   const { state, spentUsd, claudeUsd, status } = data;
-  const pct = Math.min(100, (spentUsd / state.input.budgetUsd) * 100);
+  const production = state.input.production;
+  const pct = state.input.budgetUsd > 0 ? Math.min(100, (spentUsd / state.input.budgetUsd) * 100) : 0;
   return (
     <div className="grid gap-3">
       <Link href="/" className="inline-flex w-fit items-center gap-1 text-xs text-muted hover:text-white">
@@ -287,6 +288,11 @@ function Header({ data, act }: { data: EpisodeResponse; act: Act }) {
           </p>
         </div>
         <div className="w-full text-sm sm:w-60 sm:text-right">
+          {production ? <>
+            <div className="text-xs text-muted">{t("ep.productionSpend")}</div>
+            <div className="font-semibold tabular-nums">{fmt.usd(spentUsd + claudeUsd)}</div>
+            <div className="text-xs text-muted">{productionIsLocal(production) ? t("ep.productionLocal") : t("ep.productionCap", { vnd: fmt.number(production.budget.episodeVnd) })}</div>
+          </> : <>
           <div className="text-xs text-muted">{t("ep.spentCap")}</div>
           <div className="font-semibold tabular-nums">
             {fmt.usd(spentUsd)} <span className="font-normal text-muted">/ {fmt.usd(state.input.budgetUsd)}</span>
@@ -296,6 +302,7 @@ function Header({ data, act }: { data: EpisodeResponse; act: Act }) {
           </div>
           <div className="text-xs font-medium">{t("next.total", { usd: fmt.usd(spentUsd + claudeUsd) })}</div>
           <Bar value={pct} tone={pct > 90 ? "bg-bad" : "bg-accent"} className="mt-1.5" />
+          </>}
         </div>
       </div>
     </div>
@@ -355,7 +362,7 @@ function PipelineRail({ data, onStage }: { data: EpisodeResponse; onStage: (s: S
                           ? fmt.duration(runningFor)
                           : stat?.durationMs !== undefined
                             ? fmt.duration(stat.durationMs / 1000)
-                            : t("pipe.est", { v: fmt.duration(estOf(s)) })}
+                            : est.rows.some((row) => row.stage === s && row.timeUnknown) ? "—" : t("pipe.est", { v: fmt.duration(estOf(s)) })}
                       </div>
                       <div className="truncate text-[10px] text-muted tabular-nums">{cost ? fmt.usd(cost) : " "}</div>
                       {p && (
@@ -459,7 +466,7 @@ function LivePanel({ data, busy, act, onTab }: { data: EpisodeResponse; busy: bo
       body = <p className="text-sm break-words text-muted">{err ? (err.text ? formatText(locale, err.text) : err.message) : (job?.log.at(-1) ?? t("ep.err.crashed"))}</p>;
       actions = (
         <>
-          {quota && (
+          {quota && !state.input.production && (
             <button className="btn-primary py-1.5 text-xs" disabled={busy} onClick={() => act({ type: "change-voice", voiceId: "" })}>
               <Mic size={14} /> {t("ep.err.toGemini")}
             </button>
@@ -525,6 +532,9 @@ function WorkPreview({ data }: { data: EpisodeResponse }) {
   return <div className="grid gap-1 text-xs text-muted" aria-label={t("next.work", { stages: work.stages.map(s => t(stageKey(s))).join(", ") })}>
     {data.status.status === "waiting" && <p>{t("next.reviewOnly")}</p>}
     {data.status.status === "idle" && !data.state.script && <p>{t("next.scriptHint")}</p>}
-    {work.stages.length ? <><p>{t("next.work", { stages: work.stages.map(s => t(stageKey(s))).join(", ") })}</p><p>{t("next.estimate", { usd: fmt.usd(work.usd), time: fmt.duration(work.seconds) })}</p><p>{t(work.local ? "next.local" : "next.paid")}</p></> : <p>{t("next.gate")}</p>}
+    {work.stages.length ? <><p>{t("next.work", { stages: work.stages.map(s => t(stageKey(s))).join(", ") })}</p>{data.state.input.production ? <>
+      <p>{work.costUnknown ? t("next.productionEstimateUnknown") : t("next.productionEstimate", { usd: fmt.usd(work.usd) })}</p>
+      <p>{t(work.local ? "next.productionLocal" : "next.productionPaid")}</p>
+    </> : <><p>{t("next.estimate", { usd: fmt.usd(work.usd), time: fmt.duration(work.seconds) })}</p><p>{t(work.local ? "next.local" : "next.paid")}</p></>}</> : <p>{t("next.gate")}</p>}
   </div>;
 }

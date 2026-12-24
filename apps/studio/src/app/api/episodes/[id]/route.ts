@@ -33,13 +33,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     // Harcama, dökümler ve tüm sağlayıcıların gecikmeleri aynı tek snapshot'tan hesaplanır.
     const [state, costSnapshot] = await Promise.all([repo().load(id), ledgerSnapshot()]);
     const allEntries = costSnapshot.entries;
-    const entries = allEntries.filter((e) => e.episodeId === id);
+    const entries = allEntries.filter((e) => e.episodeId === id).map((entry) => state.input.production && entry.actualMicros !== undefined ? { ...entry, estimateMicros: entry.actualMicros } : entry);
     const estimateCtx = await estimateContext(allEntries);
     const estimates = Object.fromEntries(MODES.map((m) => [m, estimateEpisode(state, estimateCtx, m)])) as EpisodeResponse["estimates"];
 
     // Ses henüz bitmediyse kullanılacak sağlayıcının kotası yetiyor mu?
     let quota: QuotaView | null = null;
-    if (!state.done.voice) {
+    if (!state.input.production && !state.done.voice) {
       const row = estimates[motionModeOf(state.input)].rows.find((r) => r.stage === "voice");
       const providerId = state.voiceProviderId ?? row?.providerId;
       const q = providerId ? await quotaOf(providerId) : undefined;

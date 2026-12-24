@@ -7,6 +7,7 @@ import { StyleComparisonCard } from "./style-comparison-card";
 import { QualityIssueBoard } from "./quality-issue-board";
 import { qualityVersion } from "../../../lib/review";
 import type { QualityIssue } from "@ys/pipeline/light";
+import { productionRoute } from "@ys/core";
 import { stylePackOf } from "@ys/core/styles";
 import { shotPasses } from "@ys/core/rules";
 import { TYPOGRAPHY_PAIRS } from "@ys/core/typography";
@@ -299,6 +300,7 @@ function Facts({ data }: { data: EpisodeResponse }) {
   const mode = modeOf(input);
   const pack = stylePackOf(state.style?.pack);
   const voice = VOICES.find((v) => v.id === (input.voiceId ?? ""));
+  const productionVoice = input.production && (productionRoute(input.production, "voice", "tts_timestamps") ?? productionRoute(input.production, "voice", "tts"));
   const typography = state.render?.typography && TYPOGRAPHY_PAIRS[state.render.typography.pair];
   const rows: [string, ReactNode][] = [
     [t("fact.topic"), input.topic],
@@ -309,7 +311,7 @@ function Facts({ data }: { data: EpisodeResponse }) {
     ...(mode === "vector" ? [[t("fact.line"), t(`line.${input.lineStyle ?? pack?.lineStyle ?? "outline"}` as MessageKey)] as [string, ReactNode]] : []),
     [t("fact.tier"), t(`form.tier.${input.tier}` as MessageKey)],
     // Anlatımsız film ve footage Short'unda ses yok.
-    [t("fact.voice"), (input.motion && !input.motion.narration) || (input.footage && !input.footage.narration) ? "—" : voice ? t(voice.label) : (state.voiceProviderId ?? "—")],
+    [t("fact.voice"), (input.motion && !input.motion.narration) || (input.footage && !input.footage.narration) ? "—" : input.production ? (state.voiceProviderId ?? productionVoice?.model ?? "—") : voice ? t(voice.label) : (state.voiceProviderId ?? "—")],
     ...(typography ? [[t("fact.typography"), `${typography.heading.family} / ${typography.body.family}`] as [string, ReactNode]] : []),
     [t("fact.created"), fmt.date(state.createdAt)],
     [

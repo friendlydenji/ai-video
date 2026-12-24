@@ -19,6 +19,26 @@ describe("structured production adapters", () => {
     await expect(prepareProductionAgent(call, { mode: "local", model: "ollama:qwen3:8b" }, undefined, { YS_OLLAMA_URL: "https://external.example" }, request)).rejects.toThrow("loopback");
   });
 
+  it("uses a smaller context for style and reports the local runner error", async () => {
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ models: [{ name: "qwen3:8b", digest: "installed-revision" }] }))
+      .mockResolvedValueOnce(Response.json({ capabilities: ["completion", "thinking"] }))
+      .mockResolvedValueOnce(Response.json({ error: "llama-server process has terminated: signal: terminated" }, { status: 500 }));
+    const prepared = await prepareProductionAgent({ ...call, name: "style-picker" }, { mode: "local", model: "ollama:qwen3:8b" }, undefined, {}, request);
+    await expect(prepared.execute()).rejects.toThrow("Ollama ollama:qwen3:8b /api/chat returned HTTP 500: llama-server process has terminated");
+    expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body))).toMatchObject({ think: false, options: { temperature: 0, num_ctx: 8192, num_predict: 1024 } });
+  });
+
+  it("honors an explicit local context memory limit", async () => {
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ models: [{ name: "qwen3:8b", digest: "installed-revision" }] }))
+      .mockResolvedValueOnce(Response.json({ capabilities: ["completion"] }))
+      .mockResolvedValueOnce(Response.json({ done: true, message: { content: '{"evidence":"checked"}' } }));
+    const prepared = await prepareProductionAgent(call, { mode: "local", model: "ollama:qwen3:8b" }, undefined, { YS_OLLAMA_CONTEXT_LENGTH: "8192" }, request);
+    await prepared.execute();
+    expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body)).options).toMatchObject({ num_ctx: 8192, num_predict: 4096 });
+  });
+
   it("verifies paid input size before generation and settles actual token usage", async () => {
     const request = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ input_tokens: 200 }))

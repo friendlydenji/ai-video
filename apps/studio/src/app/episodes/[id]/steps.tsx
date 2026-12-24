@@ -10,6 +10,7 @@ import { ArchivePicker } from "./archive-picker";
 import { ReviewWorkspace, type IssueRequest } from "./review-workspace";
 
 import type { EpisodeState, PlannedShotState } from "@ys/pipeline/light";
+import { productionRoute } from "@ys/core";
 import { DRAFT_REVIEW, QUALITY_GATE, shotPasses, type ShotReviewRecord } from "@ys/core/rules";
 import { stylePackOf } from "@ys/core/styles";
 import { Check, CheckSquare, ChevronLeft, ChevronRight, Clapperboard, Mic, Play, RefreshCw, Square, Undo2, Wand2, X } from "lucide-react";
@@ -301,7 +302,7 @@ export function ConceptTab({ data, busy, act }: { data: EpisodeResponse; busy: b
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <div className="grid content-start gap-2">
           <div className="label">{t("concept.voice")}</div>
-          <select
+          {state.input.production ? <p className="text-sm">{(productionRoute(state.input.production, "voice", "tts_timestamps") ?? productionRoute(state.input.production, "voice", "tts"))?.model}</p> : <select
             className="field"
             value={state.input.voiceId ?? ""}
             disabled={busy || Boolean(state.done.voice)}
@@ -312,12 +313,12 @@ export function ConceptTab({ data, busy, act }: { data: EpisodeResponse; busy: b
                 {t(v.label)}
               </option>
             ))}
-          </select>
+          </select>}
           {data.quota && <QuotaBox q={data.quota} />}
         </div>
         <div>
           <div className="label">{t("concept.motion")}</div>
-          <div className="grid gap-2 sm:grid-cols-2">
+          {state.input.production ? <p className="text-sm">{t("motion.productionVector")} · {t("form.advancedProduction")}</p> : <div className="grid gap-2 sm:grid-cols-2">
             {MODES.filter((m) => data.estimates[m]).map((m) => {
               const e = data.estimates[m];
               return (
@@ -336,7 +337,7 @@ export function ConceptTab({ data, busy, act }: { data: EpisodeResponse; busy: b
                 </button>
               );
             })}
-          </div>
+          </div>}
         </div>
       </div>
 

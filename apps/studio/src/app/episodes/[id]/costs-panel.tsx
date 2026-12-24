@@ -5,6 +5,7 @@ import type { CostGroup } from "@ys/media-gateway";
 import { AlertTriangle } from "lucide-react";
 import { providerText, quantityText } from "../../../lib/text";
 import type { EpisodeResponse } from "../../../lib/types";
+import { productionIsLocal } from "../../../lib/episode-kind";
 import { useI18n } from "../../locale-provider";
 import { Stat, StatusIcon, stageKey, modeOf } from "./parts";
 
@@ -18,14 +19,16 @@ export function CostsTab({ data }: { data: EpisodeResponse }) {
   const actualSec = Object.values(state.stats ?? {}).reduce((n, s) => n + (s?.durationMs ?? 0), 0) / 1000;
   // Aynı aşamanın birden çok tahmin satırı olabilir (ör. vektör kareler + taslak denetimi); gerçek değer ilk satırda.
   const seen = new Set<string>();
+  const production = state.input.production;
+  const remaining = est.rows.filter((row) => !row.done);
 
   return (
     <div className="grid gap-5">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label={t("ct.col.estUsd")} value={usd(est.totalUsd)} sub={`~${duration(est.totalSeconds)}`} />
+        <Stat label={t("ct.col.estUsd")} value={est.rows.some((row) => row.costUnknown) ? "—" : usd(est.totalUsd)} sub={est.rows.some((row) => row.timeUnknown) ? "—" : `~${duration(est.totalSeconds)}`} />
         <Stat label={t("ct.col.actUsd")} value={usd(actualUsd)} sub={actualSec > 0 ? duration(actualSec) : "—"} />
-        <Stat label={t("ct.remaining")} value={`~${usd(est.remainingUsd)}`} sub={`~${duration(est.remainingSeconds)}`} />
-        <Stat label={t("ep.spentCap")} value={`${usd(data.spentUsd)} / ${usd(state.input.budgetUsd)}`} sub={t("ep.claude", { usd: usd(data.claudeUsd) })} />
+        <Stat label={t("ct.remaining")} value={remaining.some((row) => row.costUnknown) ? "—" : `~${usd(est.remainingUsd)}`} sub={remaining.some((row) => row.timeUnknown) ? "—" : `~${duration(est.remainingSeconds)}`} />
+        {production ? <Stat label={t("ep.productionSpend")} value={usd(data.spentUsd + data.claudeUsd)} sub={productionIsLocal(production) ? t("ep.productionLocal") : t("ep.productionCap", { vnd: number(production.budget.episodeVnd) })} /> : <Stat label={t("ep.spentCap")} value={`${usd(data.spentUsd)} / ${usd(state.input.budgetUsd)}`} sub={t("ep.claude", { usd: usd(data.claudeUsd) })} />}
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-line">
@@ -49,7 +52,7 @@ export function CostsTab({ data }: { data: EpisodeResponse }) {
               const a = first ? actual.get(r.stage) : undefined;
               const stat = first ? state.stats?.[r.stage] : undefined;
               const running = stat && !stat.endedAt;
-              const over = a && a.micros / 1_000_000 > r.costUsd * 1.5 && a.micros > 10_000;
+              const over = !r.costUnknown && a && a.micros / 1_000_000 > r.costUsd * 1.5 && a.micros > 10_000;
               return (
                 <tr key={`${r.stage}-${r.providerId ?? ""}-${i}`} className="hover:bg-panel-2/40">
                   <td className="px-3 py-2">
@@ -62,7 +65,7 @@ export function CostsTab({ data }: { data: EpisodeResponse }) {
                   <td className="px-3 py-2 text-right whitespace-nowrap text-muted tabular-nums">
                     {r.quantity && r.unit ? quantityText(locale, r.quantity, r.unit, number) : "—"}
                   </td>
-                  <td className="px-3 py-2 text-right tabular-nums">{usd(r.costUsd)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{r.costUnknown ? "—" : usd(r.costUsd)}</td>
                   <td
                     className={`px-3 py-2 text-right tabular-nums ${over ? "text-accent" : ""}`}
                     title={
@@ -85,7 +88,7 @@ export function CostsTab({ data }: { data: EpisodeResponse }) {
                       <span className="text-muted">—</span>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{duration(r.seconds)}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{r.timeUnknown ? "—" : duration(r.seconds)}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                     {stat?.durationMs !== undefined ? duration(stat.durationMs / 1000) : "—"}
                   </td>

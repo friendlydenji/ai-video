@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import type { ActivityEntry, EpisodeState } from "@ys/pipeline/light";
+import { estimateEpisode, type ActivityEntry, type EpisodeState } from "@ys/pipeline/light";
+import { ProductionProfile } from "@ys/core";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -62,6 +63,21 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("labels a failed local Production episode with its actual route and zero paid estimate", async () => {
+  const state = makeState({ lastError: { stage: "style", message: "Ollama terminated", at: "t" } }, {
+    lang: "vi", targetSec: 600, motionMode: "vector", budgetUsd: 0, production: ProductionProfile.parse({ channelId: "local" }),
+  });
+  const estimate = estimateEpisode(state, { providers: [], latency: {} });
+  const { actions } = await show(makeData(state, { spentUsd: 0, claudeUsd: 0, status: { status: "error", stage: "style" }, estimates: { ...makeData(state).estimates, vector: estimate } }), "en");
+  expect(screen.getAllByText(en("motion.productionVector")).length).toBeGreaterThan(0);
+  expect(screen.getByText(en("next.productionEstimate", { usd: "$0" }))).toBeTruthy();
+  expect(screen.getByText(en("next.productionLocal"))).toBeTruthy();
+  expect(screen.getByText("vieneu:tts")).toBeTruthy();
+  expect(screen.queryByText(en("next.paid"))).toBeNull();
+  expect(screen.queryByText(en("voice.gemini"))).toBeNull();
+  expect(actions).toEqual([]);
 });
 
 describe("EpisodeView: yükleme ve üst bilgi", () => {

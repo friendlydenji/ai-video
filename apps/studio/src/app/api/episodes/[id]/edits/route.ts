@@ -23,6 +23,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const next = structuredClone(state); editNarration(next, input.sceneId, input.narration);
     const estimate = estimateEpisode(next, await estimateContext());
     const estimatedUsd = estimate.rows.filter((r) => preview.stages.includes(r.stage)).reduce((n, r) => n + r.costUsd, 0);
-    return Response.json({ ...preview, estimatedUsd: estimate.warnings.length ? null : estimatedUsd }, { headers: { "cache-control": "no-store" } });
+    return Response.json({ ...preview, estimatedUsd: estimate.warnings.length || estimate.rows.some((r) => preview.stages.includes(r.stage) && r.costUnknown) ? null : estimatedUsd }, { headers: { "cache-control": "no-store" } });
   } catch (error) { return errorResponse(req, error); }
 }

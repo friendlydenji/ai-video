@@ -57,7 +57,16 @@ export async function prepareProductionAgent<T>(
       headers: { "Content-Type": "application/json", ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (!response.ok) throw new Error(`AI service returned HTTP ${response.status}.`);
+    if (!response.ok) {
+      if (route.mode === "local") {
+        const raw = await response.text().catch(() => "");
+        let detail = raw;
+        try { detail = String(JSON.parse(raw).error ?? raw); } catch { /* Retain plain-text server errors. */ }
+        const endpoint = new URL(url).pathname;
+        throw new Error(`Ollama ${route.model} ${endpoint} returned HTTP ${response.status}${detail ? `: ${detail.slice(0, 1000)}` : "."}`);
+      }
+      throw new Error(`AI service returned HTTP ${response.status}.`);
+    }
     return response.json();
   };
   const result = (raw: string, inputTokens: number, outputTokens: number, startedAt: number, costUsd = 0, jobId?: string): ProductionAgentResult<T> => {
@@ -88,19 +97,28 @@ export async function prepareProductionAgent<T>(
         (images.length > 0 && !details.capabilities.includes("vision"))) {
       throw new Error(`Ollama model ${model} lacks the requested local capability.`);
     }
-    const options = { temperature: 0, num_ctx: 32768, num_predict: 8192 };
+    const stylePicker = call.name === "style-picker";
+    const defaultContext = stylePicker ? 8192 : 16384;
+    const configuredContext = !env.YS_OLLAMA_CONTEXT_LENGTH?.trim() ? defaultContext
+      : Number(env.YS_OLLAMA_CONTEXT_LENGTH);
+    if (!Number.isInteger(configuredContext) || configuredContext < 4096 || configuredContext > 131072) {
+      throw new Error("YS_OLLAMA_CONTEXT_LENGTH must be an integer from 4096 to 131072.");
+    }
+    const contextLength = stylePicker ? Math.min(configuredContext, defaultContext) : configuredContext;
+    const options = { temperature: 0, num_ctx: contextLength, num_predict: Math.min(stylePicker ? 1024 : 8192, Math.floor(contextLength / 2)) };
+    const think = stylePicker && details.capabilities.includes("thinking") ? false : undefined;
     return {
-      fingerprint: fingerprint(installed.digest, options), estimateMicros: 0,
+      fingerprint: fingerprint(installed.digest, { options, think }), estimateMicros: 0,
       async execute() {
         const at = Date.now();
         const raw = ollamaChat.parse(await json(`${base}/api/chat`, {
-          model, format: schema, stream: false, options,
+          model, format: schema, stream: false, options, think,
           messages: [
             { role: "system", content: call.system },
             { role: "user", content: call.prompt, ...(images.length ? { images: images.map(({ data }) => data) } : {}) },
           ],
         }));
-        if (raw.done_reason === "length") throw new Error("Ollama reached the output token limit.");
+        if (raw.done_reason === "length") throw new Error(`Ollama ${model} reached the output limit (${options.num_predict} tokens). Increase YS_OLLAMA_CONTEXT_LENGTH if memory permits.`);
         return result(raw.message.content, raw.prompt_eval_count ?? 0, raw.eval_count ?? 0, at);
       },
     };

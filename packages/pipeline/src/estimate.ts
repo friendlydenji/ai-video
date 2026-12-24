@@ -1,4 +1,4 @@
-import { DRAFT_REVIEW, msg, SET_PIECES, type Capability, type Msg, type Text } from "@ys/core";
+import { DRAFT_REVIEW, msg, productionRoute, SET_PIECES, type Capability, type Msg, type ProductionCapability, type ProductionProfile, type Text } from "@ys/core";
 import { billing, rankProviders, type GenerationRequest, type ProviderAdapter } from "@ys/media-gateway";
 import { gateBefore, isApproved, motionModeOf, STAGES, type EpisodeState, type MotionMode, type Stage } from "./state.ts";
 import { SHORT } from "./short.ts";
@@ -109,7 +109,9 @@ export interface EstimateRow {
   /** Birim; mesajsa `.one` eki tekil biçimdir (Stüdyo miktar 1 iken onu kullanır). */
   unit: Text;
   costUsd: number;
+  costUnknown?: boolean;
   seconds: number;
+  timeUnknown?: boolean;
   done: boolean;
   /** Tahminin dayanağı: "ölçüm (n=12)" veya "varsayılan". */
   basis: Text;
@@ -134,7 +136,35 @@ export interface EstimateContext {
   latency: Record<string, { avgMs: number; n: number }>;
 }
 
+function estimateProductionEpisode(state: EpisodeState, profile: ProductionProfile): EpisodeEstimate {
+  const mode = motionModeOf(state.input);
+  const voiceMs = Object.values(state.voice ?? {}).reduce((total, voice) => total + voice.durationMs, 0);
+  const videoSec = voiceMs ? voiceMs / 1000 : state.input.targetSec;
+  const scenes = [undefined, ...new Set([...Object.keys(profile.overrides.scenes), ...(state.script?.scenes.map(({ id }) => id) ?? [])])];
+  const hasClips = mode !== "vector" || state.shots?.some((shot) => shot.kind === "ai_clip") || Object.values(state.productionSceneEngines ?? {}).includes("ai-video");
+  const media: ProductionCapability[] = hasClips ? ["t2i", "i2i_multiref"] : [];
+  const capabilities: Record<Stage, ProductionCapability[]> = {
+    style: ["llm"], story: ["llm"], script: ["llm"], cast: ["llm"],
+    concept: ["llm", "visual_qc", ...(mode === "vector" ? [] : media)],
+    voice: ["llm", "tts", "tts_timestamps"], shots: ["llm", "visual_qc"],
+    keyframes: ["llm", "visual_qc", ...media], clips: hasClips ? ["i2v"] : [],
+    timeline: ["llm"], render: [], package: ["llm"], short: ["llm"], review: ["visual_qc"],
+  };
+  const rows: EstimateRow[] = STAGES.map((stage) => {
+    const routes = scenes.flatMap((scene) => capabilities[stage].map((capability) => productionRoute(profile, stage, capability, scene))).filter((route) => route !== undefined);
+    const models = [...new Set(routes.map(({ model }) => model))];
+    const paid = routes.some(({ mode }) => mode === "paid");
+    const durationMs = state.done[stage] ? state.stats?.[stage]?.durationMs : undefined;
+    return { stage, label: STAGE_LABELS[stage], done: Boolean(state.done[stage]), providerId: models.join(", ") || undefined,
+      quantity: 0, unit: msg("unit.none"), costUsd: 0, costUnknown: paid, seconds: (durationMs ?? 0) / 1000,
+      timeUnknown: durationMs === undefined, basis: msg(paid ? "cost.basis.productionPaid" : "cost.basis.productionLocal") };
+  });
+  return { mode, videoSec, shots: state.shots?.length ?? 0, rows, totalUsd: 0,
+    totalSeconds: rows.reduce((total, row) => total + row.seconds, 0), remainingUsd: 0, remainingSeconds: 0, warnings: [] };
+}
+
 export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeOverride?: MotionMode): EpisodeEstimate {
+  if (state.input.production) return estimateProductionEpisode(state, state.input.production);
   const input = { ...state.input, motionMode: modeOverride ?? motionModeOf(state.input) };
   const mode = input.motionMode;
   const policy = { tier: input.tier };

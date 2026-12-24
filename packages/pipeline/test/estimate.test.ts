@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderAdapter } from "@ys/media-gateway";
-import { formatText, trText } from "@ys/core";
+import { formatText, ProductionProfile, trText } from "@ys/core";
 import { estimateEpisode as estimateRaw, progressOf as progressRaw, type EpisodeState } from "../src/light.ts";
 
 /** Tahmini Türkçe metinleriyle karşılaştırmak için: mesajlar trText ile düz metne çevrilir. */
@@ -56,6 +56,21 @@ const state = (over: Partial<EpisodeState> = {}): EpisodeState => ({
 });
 
 describe("estimateEpisode", () => {
+  it("uses production routes instead of legacy Claude and media estimates", () => {
+    const input = { ...state().input, lang: "vi", motionMode: "vector" as const, budgetUsd: 0, production: ProductionProfile.parse({ channelId: "local" }) };
+    const e = estimateRaw(state({ input }), { providers, latency: {} });
+    expect(e.totalUsd).toBe(0);
+    expect(e.remainingUsd).toBe(0);
+    expect(e.warnings).toEqual([]);
+    expect(e.rows.find((r) => r.stage === "style")).toMatchObject({ providerId: "ollama:qwen3:8b", costUsd: 0, costUnknown: false, timeUnknown: true });
+    expect(e.rows.find((r) => r.stage === "voice")?.providerId).toContain("vieneu:tts");
+    expect(e.rows.some((r) => r.providerId?.includes("claude"))).toBe(false);
+    input.production.channelStages = { script: { llm: { mode: "paid", model: "anthropic:configured" } } };
+    const mixed = estimateRaw(state({ input }), { providers, latency: {} });
+    expect(mixed.rows.find((r) => r.stage === "script")).toMatchObject({ providerId: "anthropic:configured", costUnknown: true });
+    expect(mixed.rows.find((r) => r.stage === "style")?.costUnknown).toBe(false);
+  });
+
   it("planlama öncesi: hedef süreden çekim sayısı, router fiyatı ve fatura adımı", () => {
     const e = estimateEpisode(state(), { providers, latency: {} });
     const row = (s: string) => e.rows.find((r) => r.stage === s)!;

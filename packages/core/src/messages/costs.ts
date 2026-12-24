@@ -145,6 +145,8 @@ export const COSTS_MESSAGES = {
   },
   "cost.basis.noClips": { tr: "hareket modu: animasyon yok", en: "motion mode: no animation" },
   "cost.basis.clips": { tr: "{n} klip", en: "{n} clip(s)" },
+  "cost.basis.productionLocal": { tr: "Yerel üretim, API ücreti yok", en: "Local production, zero API fees" },
+  "cost.basis.productionPaid": { tr: "Ücretli iş rezervasyonunda hesaplanır", en: "Calculated when the paid job is reserved" },
   "cost.basis.local": { tr: "yerel", en: "local" },
   "cost.basis.renderVector": {
     tr: "tahmin: ~{x}× video süresi (vektör sahneler)",
