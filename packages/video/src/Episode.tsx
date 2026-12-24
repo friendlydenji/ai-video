@@ -140,15 +140,16 @@ function Captions({ captions, typography }: { captions: Timeline["captions"]; ty
   if (!page) return null;
   // Dikeyde altyazı platformun alt arayüzünün üstünde ve sağdaki düğmelerden uzakta (ortalı, iki yandan eşit pay).
   const tall = height > width;
+  const captionScale = (tall ? width : height) / 1080;
 
   return (
-    <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center", paddingBottom: tall ? VERTICAL_SAFE.bottom + 20 : 90 }}>
+    <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center", paddingBottom: (tall ? VERTICAL_SAFE.bottom + 20 : 90) * captionScale }}>
       <div
         style={{
-          maxWidth: tall ? width - 2 * (VERTICAL_SAFE.right + 10) : "80%",
+          maxWidth: tall ? width - 2 * (VERTICAL_SAFE.right + 10) * captionScale : "80%",
           textAlign: "center",
           fontFamily: typography ? fontFamily(TYPOGRAPHY_PAIRS[typography.pair].body) : "Inter, 'Noto Sans', 'Segoe UI', sans-serif",
-          fontSize: 54,
+          fontSize: 54 * captionScale,
           fontWeight: typography ? TYPOGRAPHY_PAIRS[typography.pair].body.weight : 800,
           lineHeight: 1.25,
           color: "white",

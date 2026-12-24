@@ -4,7 +4,7 @@ import { Timeline, VectorShot, type WordTiming } from "../packages/core/src/inde
 import { createProvidersFromEnv, InMemoryLedger, MediaGateway } from "../packages/media-gateway/src/index.ts";
 import { FsAssetStore } from "../packages/storage/src/index.ts";
 import { createProductionEpisode } from "../packages/pipeline/src/production-episodes.ts";
-import { createProductionChannel, importProductionSource } from "../packages/pipeline/src/production-library.ts";
+import { createProductionChannel, importProductionSource, listProductionChannels, listProductionSources } from "../packages/pipeline/src/production-library.ts";
 import { loadResearch } from "../packages/pipeline/src/research.ts";
 import { estimateWordTimings, toSrt } from "../packages/pipeline/src/timing.ts";
 import { probeDurationMs } from "../packages/pipeline/src/media.ts";
@@ -16,7 +16,7 @@ const withVoice = process.argv.includes("--vieneu");
 const root = join(out, "public");
 await mkdir(root, { recursive: true });
 const store = new FsAssetStore(root);
-const channel = await createProductionChannel(store, { name: "Learning Notes", audience: "First-time learners", language: "en" });
+const channel = (await listProductionChannels(store)).find(({ name }) => name === "Learning Notes") ?? await createProductionChannel(store, { name: "Learning Notes", audience: "First-time learners", language: "en" });
 const sample = [
   { heading: "Recall", narration: "Close your notes and write one sentence from memory before you check the page.", color: "#82e4ce" },
   { heading: "Check", narration: "Open your notes and mark one detail you left out. Make that detail your next question.", color: "#f9ce87" },
@@ -29,10 +29,12 @@ const fixture = fixtureFlag < 0 ? undefined : JSON.parse(await readFile(process.
 if (fixture && (!withVoice || !fixture.long.length || fixture.shorts.length !== 3)) throw new Error("Acceptance fixtures require narration and three independent Shorts.");
 const material = fixture ? [...fixture.long, ...fixture.shorts] : sample;
 
+const previous = (await listProductionSources(store, channel.id)).find(({ title }) => title === "An exercise in three steps");
 const doc = await importProductionSource(store, channel.id, {
+  id: previous?.id,
   title: "An exercise in three steps", kind: "text", rights: "Original smoke-test fixture", approved: true,
 }, new TextEncoder().encode(material.map(({ narration }) => narration).join("\n")));
-const episode = await createProductionEpisode(store, channel.id, { topic: "Recall, check, and try again", sources: [{ id: doc.id, revision: doc.revision }] });
+const episode = await createProductionEpisode(store, channel.id, { topic: `Recall, check, and try again — ${doc.revision.slice(0, 8)}`, sources: [{ id: doc.id, revision: doc.revision }] });
 const evidence = await loadResearch(store, episode.id);
 if (!evidence.sources.some((source) => source.provenance && source.excerpt.includes(material[0]!.narration.slice(0, 65)))) throw new Error("The source failed provenance verification.");
 await writeFile(join(out, "evidence.json"), JSON.stringify(evidence.sources, null, 2));

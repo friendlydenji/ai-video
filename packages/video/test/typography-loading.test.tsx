@@ -2,8 +2,8 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { fontFamily, Timeline, TYPOGRAPHY_PAIRS } from "@ys/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-const media = vi.hoisted(() => ({ delay: vi.fn(() => 42), resume: vi.fn(), cancel: vi.fn() }));
-vi.mock("remotion", async (orig) => ({ ...(await orig<typeof import("remotion")>()), delayRender: media.delay, continueRender: media.resume, cancelRender: media.cancel, staticFile: (path: string) => `http://localhost/${path}`, useCurrentFrame: () => 10, useVideoConfig: () => ({ fps: 30, width: 1920, height: 1080, durationInFrames: 300 }) }));
+const media = vi.hoisted(() => ({ delay: vi.fn(() => 42), resume: vi.fn(), cancel: vi.fn(), width: 1920, height: 1080 }));
+vi.mock("remotion", async (orig) => ({ ...(await orig<typeof import("remotion")>()), delayRender: media.delay, continueRender: media.resume, cancelRender: media.cancel, staticFile: (path: string) => `http://localhost/${path}`, useCurrentFrame: () => 10, useVideoConfig: () => ({ fps: 30, width: media.width, height: media.height, durationInFrames: 300 }) }));
 import { loadTypography, TypographyFonts } from "../src/TypographyFonts.tsx";
 import { Episode } from "../src/Episode.tsx";
 import { Thumbnail } from "../src/Thumbnail.tsx";
@@ -11,6 +11,7 @@ import { Thumbnail } from "../src/Thumbnail.tsx";
 const fonts = Object.getOwnPropertyDescriptor(document, "fonts");
 afterEach(() => {
   cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks();
+  media.width = 1920; media.height = 1080;
   if (fonts) Object.defineProperty(document, "fonts", fonts); else Reflect.deleteProperty(document, "fonts");
 });
 
@@ -25,6 +26,17 @@ describe("font readiness", () => {
     const view = render(<Thumbnail timeline={timeline} shotId="missing" side="left" title="Heading" />);
     const heading = view.container.querySelector<HTMLElement>("[data-title]")!;
     expect(heading.style.fontFamily).toBe(fontFamily(TYPOGRAPHY_PAIRS.poster.heading).replaceAll("'", "")); expect(heading.style.fontWeight).toBe("700");
+  });
+  it("scales caption text and safe margins to a low-resolution portrait preview", () => {
+    media.width = 288;
+    media.height = 512;
+    const timeline = Timeline.parse({ episodeId: "e", lang: "en", durationInFrames: 300, visuals: [], audio: [],
+      captions: [{ text: "Caption", startMs: 0, endMs: 1000 }] });
+    render(<Episode timeline={timeline} />);
+    const caption = screen.getByText("Caption").parentElement!;
+    expect(parseFloat(caption.style.fontSize)).toBeCloseTo(14.4);
+    expect(parseFloat(caption.style.maxWidth)).toBeGreaterThan(180);
+    expect(parseFloat(caption.parentElement!.style.paddingBottom)).toBeLessThan(130);
   });
   it("loads local extended/ordinary Latin faces and resumes only when all are ready", async () => {
     let release!: () => void;
