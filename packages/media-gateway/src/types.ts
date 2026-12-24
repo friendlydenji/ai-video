@@ -50,6 +50,8 @@ export interface GenerationResult {
   files: OutputFile[];
   words?: WordTiming[];
   providerMeta?: Record<string, unknown>;
+  jobId?: string;
+  actualMicros?: number;
 }
 
 export interface ProviderLimits {
@@ -58,6 +60,7 @@ export interface ProviderLimits {
   maxDurationSec?: number;
   aspectRatios?: readonly AspectRatio[];
   requiresVoiceId?: boolean;
+  languages?: readonly string[];
 }
 
 export type PriceRule =
@@ -83,6 +86,7 @@ export interface GenerateContext {
   fetch: typeof fetch;
   signal?: AbortSignal;
   onProgress?: (message: string) => void;
+  onSubmitted?: (jobId: string) => Promise<void>;
 }
 
 /** Fiyatın nereden alındığı; stüdyonun fiyat kataloğunda gösterilir. */
@@ -106,6 +110,8 @@ export interface ProviderAdapter {
   /** "kaynak:model" biçiminde benzersiz kimlik, örn. "fal:kling-v3-pro-i2v". */
   readonly id: string;
   readonly local: boolean;
+  readonly revision?: string;
+  readonly productionLoopback?: boolean;
   readonly capabilities: readonly Capability[];
   readonly limits: ProviderLimits;
   /** 0–1 arası ön kalite tahmini; benchmark sonuçlarıyla zamanla güncellenecek. */

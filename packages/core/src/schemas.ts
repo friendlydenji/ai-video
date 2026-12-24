@@ -137,6 +137,8 @@ export const Ambience = z.enum(["none", "rain", "snow", "fog", "dust", "embers",
 export type Ambience = z.infer<typeof Ambience>;
 
 export const TimelineVisual = z.object({
+  portraitLayout: z.boolean().optional(),
+  world: z.boolean().optional(),
   intent: ShotIntent.optional(),
   /** İsteğe bağlı: eski timeline aynı görünür; pilot malzeme kuralları paket kimliğinden çözülür. */
   stylePack: z.string().optional(),

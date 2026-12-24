@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { LocalizedError, msg, type Capability } from "@ys/core";
+import { createHash, randomUUID } from "node:crypto";
+import { loopbackServiceUrl, LocalizedError, msg, type Capability } from "@ys/core";
 import { pollUntil, requestBytes, requestJson } from "../http.ts";
 import type {
   AspectRatio,
@@ -55,6 +55,9 @@ export class ComfyUiAdapter implements ProviderAdapter {
   readonly local = true;
   readonly price: PriceRule = { unit: "free" };
   readonly id: string;
+  readonly revision: string;
+  readonly productionLoopback: boolean;
+  private readonly baseUrl: string;
   readonly capabilities: readonly Capability[];
   readonly limits: ProviderLimits;
   readonly qualityPrior: number;
@@ -62,8 +65,17 @@ export class ComfyUiAdapter implements ProviderAdapter {
   constructor(
     private readonly spec: ComfyWorkflowSpec,
     private readonly workflow: Graph,
-    private readonly baseUrl: string,
+    baseUrl: string,
   ) {
+    const url = new URL(baseUrl);
+    if (url.hostname === "localhost") url.hostname = "127.0.0.1";
+    let localUrl: string | undefined;
+    try {
+      localUrl = loopbackServiceUrl(url.href);
+    } catch {}
+    this.baseUrl = localUrl ?? baseUrl.replace(/\/$/, "");
+    this.productionLoopback = localUrl !== undefined;
+    this.revision = createHash("sha256").update(JSON.stringify([spec, workflow])).digest("hex");
     this.id = `comfy:${spec.id}`;
     this.capabilities = spec.capabilities;
     this.limits = spec.limits ?? {};
@@ -106,7 +118,15 @@ export class ComfyUiAdapter implements ProviderAdapter {
         return e?.status?.completed || e?.status?.status_str === "error" ? e : undefined;
       },
       { intervalMs: 2000, timeoutMs: 60 * 60_000, signal: ctx.signal },
-    );
+    ).catch(async (error: unknown) => {
+      if (ctx.signal?.aborted) {
+        await ctx.fetch(`${this.baseUrl}/queue`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ delete: [prompt_id] }), signal: AbortSignal.timeout(5000),
+        }).catch(() => undefined);
+      }
+      throw error;
+    });
     if (entry.status?.status_str === "error") throw new LocalizedError(msg("gw.comfy.error", { detail: JSON.stringify(entry.status.messages) }));
 
     const files: OutputFile[] = [];

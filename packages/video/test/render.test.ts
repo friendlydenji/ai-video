@@ -112,6 +112,19 @@ describe("renderEpisode", () => {
     await expect(renderEpisode({ timeline: two, publicDir: DIR, outputPath: output, frameRange: [-1, 4] })).rejects.toThrow("Invalid render frame range");
     await expect(renderEpisode({ timeline: two, publicDir: DIR, outputPath: output, frameRange: [0, two.durationInFrames] })).rejects.toThrow("Invalid render frame range");
   });
+  it.skipIf(process.platform !== "linux")("uses a short temporary path for deeply nested output", async () => {
+    const output = out(`${"nested-".repeat(16)}clip.mp4`);
+    let tempDuring = "";
+    remotion.bundle.mockImplementation(async () => {
+      tempDuring = tmpdir();
+      return "http://bundle";
+    });
+    await renderEpisode({ timeline: two, publicDir: DIR, outputPath: output, frameRange: [0, 20] });
+    expect(tempDuring).toMatch(/^\/tmp\/ys-render-/);
+    expect(existsSync(tempDuring)).toBe(false);
+    expect(existsSync(output)).toBe(true);
+  });
+
   it.each([1, 2])("%i sahneli render'da tarayıcı ve x264 paralelliği sınırlıdır", async (scenes) => {
     await renderEpisode({ timeline: make(scenes, 60), publicDir: DIR, outputPath: out("bounded.mp4") });
     const video = remotion.renderMedia.mock.calls.find((c) => c[0].codec === "h264")![0];

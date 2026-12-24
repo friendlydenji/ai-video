@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { stageTypography } from "./typography-assets.ts";
 import { existsSync } from "node:fs";
-import { mkdir, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -137,7 +137,11 @@ const defaultConcurrency = () => Math.max(1, Math.min(MAX_DEFAULT_CONCURRENCY, M
  * Remotion geçici klasörlerini os.tmpdir() altında açar; Windows'ta sistem Temp'i dışarıdan temizlenebiliyor. Render
  * süresince Temp çıktının yanındaki klasöre yönlendirilir (os.tmpdir() her çağrıda TEMP/TMP'yi okur).
  */
-async function withTempDir<R>(dir: string, fn: () => Promise<R>): Promise<R> {
+async function withTempDir<R>(preferred: string, fn: () => Promise<R>): Promise<R> {
+  const chromeSuffix = "/com.google.Chrome.XXXXXX/SingletonSocket";
+  const dir = process.platform === "linux" && Buffer.byteLength(preferred + chromeSuffix) > 107
+    ? await mkdtemp("/tmp/ys-render-")
+    : preferred;
   await mkdir(dir, { recursive: true });
   const keys = process.platform === "win32" ? ["TEMP", "TMP"] : ["TMPDIR"];
   const saved = keys.map((k) => process.env[k]);

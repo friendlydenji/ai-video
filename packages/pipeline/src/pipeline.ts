@@ -1,3 +1,6 @@
+import { createProductionShorts } from "./production-shorts.ts";
+import { storyboardFingerprint } from "./production-episodes.ts";
+import { runProductionAgent } from "./production-agent.ts";
 import { existsSync } from "node:fs";
 import { collectWriterClaims, freezeResearch, loadResearch, researchContext, researchCredits } from "./research.ts";
 import { collectVoiceAudit, type VoiceMeasure } from "./voice-audit.ts";
@@ -81,6 +84,7 @@ import {
   LocalizedError,
   msg,
   QUALITY_GATE,
+  productionRoute,
   resolveLayout,
   reverseAssetId,
   RIG,
@@ -392,8 +396,15 @@ export class EpisodePipeline {
   private models: ModelSettings = {};
   /** Tanımlı ACP ajanları; model seçimiyle birlikte okunur. */
   private acp: AcpBackend[] = [];
-  private get agentDeps(): AgentDeps {
+  private currentSignal?: AbortSignal;
+
+  private agentDepsFor(state?: EpisodeState, stage = this.currentStage ?? "review", sceneId?: string): AgentDeps {
     // Testlerin verdiği ajanlar (deps.agentDeps.acp) depodakileri ezer.
+    const profile = state?.input.production;
+    if (profile && state) {
+      return { production: (call) => runProductionAgent(this.deps.store, this.deps.ledger,
+        { profile, episodeId: state.id, budgetEpisodeId: state.input.parentProductionEpisodeId, stage }, call, sceneId, this.currentSignal) };
+    }
     return { acp: this.acp, ...this.deps.agentDeps, models: { ...this.deps.agentDeps?.models, ...this.models } };
   }
 
@@ -644,6 +655,16 @@ export class EpisodePipeline {
     const chosen = Object.entries(this.models);
     if (chosen.length) this.log(msg("log.run.models", { list: chosen.map(([role, model]) => `${role} → ${model}`).join(", ") }));
     if (opts.only) {
+      if (state.input.production) {
+        if (STAGES.indexOf(opts.only) >= STAGES.indexOf("keyframes") &&
+            (!state.productionStoryboardApproval || state.productionStoryboardApproval !== storyboardFingerprint(state))) {
+          throw new Error("Approve the current storyboard before generating scene media.");
+        }
+        for (const stage of STAGES.slice(0, STAGES.indexOf(opts.only) + 1)) {
+          const gate = gateBefore(stage);
+          if (gate && !isApproved(state, gate)) throw new Error(`Approve ${gate} before running ${opts.only}.`);
+        }
+      }
       this.currentStage = opts.only;
       this.log(`▶ ${opts.only} (sadece)`);
       await this.runStage(state, opts.only, opts);
@@ -658,6 +679,12 @@ export class EpisodePipeline {
     for (const stage of STAGES.slice(0, last + 1)) {
       if (state.done[stage]) continue;
       opts.signal?.throwIfAborted();
+      if (stage === "keyframes" && state.input.production &&
+          (!state.productionStoryboardApproval || state.productionStoryboardApproval !== storyboardFingerprint(state))) {
+        this.log("Waiting for storyboard approval.");
+        await this.save(state);
+        return state;
+      }
       const gate = gateBefore(stage);
       if (gate && !isApproved(state, gate)) {
         state.waitingFor = gate;
@@ -676,6 +703,7 @@ export class EpisodePipeline {
   private async runStage(state: EpisodeState, stage: Stage, opts: RunEpisodeOptions): Promise<void> {
     const started = Date.now();
     this.currentStage = stage;
+    this.currentSignal = opts.signal;
     state.stats = { ...state.stats, [stage]: { startedAt: new Date(started).toISOString() } };
     delete state.lastError;
     delete state.renderPct;
@@ -695,6 +723,8 @@ export class EpisodePipeline {
       this.pending.push({ at: state.lastError.at, stage, level: "error", msg: state.lastError.message, ...(state.lastError.text ? { text: state.lastError.text } : {}) });
       await this.save(state);
       throw e;
+    } finally {
+      this.currentSignal = undefined;
     }
     finish();
     state.done[stage] = new Date().toISOString();
@@ -741,6 +771,7 @@ export class EpisodePipeline {
     );
     // Uzun aşamalarda (senaryo, sahne planı) her ajan çağrısı Stüdyo'da anında görünsün.
     await this.save(state);
+    if (state.input.production) return res.data;
     await this.deps.ledger.record({
       at: new Date().toISOString(),
       episodeId: state.id,
@@ -763,6 +794,10 @@ export class EpisodePipeline {
       stage,
       refId,
       budgetCapMicros: usd(state.input.budgetUsd),
+      ...(state.input.production ? { production: {
+        profile: state.input.production, episodeId: state.id, budgetEpisodeId: state.input.parentProductionEpisodeId, stage,
+        sceneId: state.shots?.find((shot) => shot.id === refId)?.sceneId ?? state.script?.scenes.find((scene) => scene.id === refId)?.id,
+      } } : {}),
       signal,
     };
   }
@@ -799,9 +834,14 @@ export class EpisodePipeline {
     const locRef = locationId ? selected[locationId] : undefined;
     if (loc && locRef) entries.push({ ref: locRef, role: "location", label: `${loc.name} (location: keep architecture, materials and props)` });
 
-    const refs = await Promise.all(
-      entries.map(async (e) => ({ role: e.role, bytes: await this.bytes(e.ref.key), mimeType: e.ref.mimeType })),
-    );
+    const refs = await Promise.all(entries.map(async (e) => {
+      const bytes = await this.bytes(e.ref.key);
+      if (state.input.production && e.ref.mimeType === "image/svg+xml") {
+        const image = await rasterizeSvg(new TextDecoder().decode(bytes));
+        return { role: e.role, bytes: image.data, mimeType: image.mimeType };
+      }
+      return { role: e.role, bytes, mimeType: e.ref.mimeType };
+    }));
     const text = entries.length
       ? `Reference images in order: ${entries.map((e, i) => `[${i + 1}] ${e.label}`).join("; ")}. Match the references' art style exactly.`
       : "";
@@ -839,7 +879,7 @@ export class EpisodePipeline {
             characters: cast.map((c) => c.name),
             style: state.style,
           },
-          this.agentDeps,
+          this.agentDepsFor(state, "keyframes", shot.sceneId),
         ),
       );
       return judgeFrame(out, attempt);
@@ -890,7 +930,7 @@ export class EpisodePipeline {
     likeness?: Likeness,
   ): Promise<GateResult> {
     const drawing = await rasterizeSvg(svg);
-    const guess = await this.agent(state, stage, assetGuess(drawing, this.agentDeps));
+    const guess = await this.agent(state, stage, assetGuess(drawing, this.agentDepsFor(state)));
     const gate = await this.agent(
       state,
       stage,
@@ -904,7 +944,7 @@ export class EpisodePipeline {
           references,
           style: state.style && { artStyle: state.style.artStyle, palette: state.style.palette },
         },
-        this.agentDeps,
+        this.agentDepsFor(state),
       ),
     );
     return {
@@ -960,6 +1000,7 @@ export class EpisodePipeline {
     let refs: References | undefined;
     const loadRefs = async () => {
       if (!refs && query) {
+        if (state.input.production) return undefined;
         refs = await findReferences(query, { store: this.deps.store, log: this.log });
         this.log(
           refs.images.length
@@ -975,7 +1016,7 @@ export class EpisodePipeline {
     const makePlan = async (references: AgentImage[] | undefined) => {
       if (plan) return plan;
       try {
-        const out = await this.agent(state, stage, assetPlanner({ ...brief, references }, state.style!, this.agentDeps));
+        const out = await this.agent(state, stage, assetPlanner({ ...brief, references }, state.style!, this.agentDepsFor(state)));
         plan = AssetPlan.parse(out);
         await putJson(this.deps.store, planKey, plan);
         this.log(
@@ -999,7 +1040,7 @@ export class EpisodePipeline {
       likeness = await storedLikeness();
       if (likeness) return;
       try {
-        const out = Likeness.parse(await this.agent(state, stage, likenessAnalyst({ references, description: brief.description }, this.agentDeps)));
+        const out = Likeness.parse(await this.agent(state, stage, likenessAnalyst({ references, description: brief.description }, this.agentDepsFor(state))));
         await putJson(this.deps.store, likenessKey(query!), out);
         likeness = out;
         this.log(
@@ -1116,7 +1157,7 @@ export class EpisodePipeline {
       const lessons = topLessons(await loadLessons(this.deps.store), "designer");
       let out: VectorAssetOut;
       try {
-        out = await this.agent(state, stage, vectorDesigner({ ...brief, lessons, references, fix, plan, likeness, previous: lastDrawing }, state.style!, this.agentDeps));
+        out = await this.agent(state, stage, vectorDesigner({ ...brief, lessons, references, fix, plan, likeness, previous: lastDrawing }, state.style!, this.agentDepsFor(state)));
       } catch (e) {
         // Tasarımcının kendi hatası (uzun SVG'de şema denemesi tükendi, tur sınırı) bir çizim hakkını yer; plan ve önceki
         // kapı çağrıları boşa gitmesin diye varlık hemen düşürülmez. Diğer hatalar (iptal vb.) yukarı çıkar.
@@ -1191,6 +1232,7 @@ export class EpisodePipeline {
     key: string,
     checkOf: (r: GateResult, attempts: number) => AssetCheck,
   ): Promise<AssetRef | undefined> {
+    if (state.input.production) return undefined;
     let sources: Awaited<ReturnType<typeof findVectorSources>> = [];
     try {
       sources = await findVectorSources(query, { store: this.deps.store, log: this.log });
@@ -1216,7 +1258,7 @@ export class EpisodePipeline {
         }),
       );
       if (!passed) continue;
-      const physics = await this.agent(state, stage, propPhysics(brief.name, brief.description, this.agentDeps));
+      const physics = await this.agent(state, stage, propPhysics(brief.name, brief.description, this.agentDepsFor(state)));
       const base = checkOf(res, 0);
       const check: AssetCheck = { ...base, sources: [candidate.source, ...base.sources] };
       await this.deps.store.put(key, new TextEncoder().encode(svg), "image/svg+xml");
@@ -1344,7 +1386,7 @@ export class EpisodePipeline {
       // Fotoğraflardan ölçülen benzerlik (varsa): çizimin belirsiz kaldığı yerde (saç rengi, yapı, gözlük).
       const query = meta.check!.query;
       const sheet = query ? likenessBlock(Likeness.safeParse(await getJson(this.deps.store, likenessKey(query))).data) : "";
-      const out = await this.agent(state, stage, figureDesigner({ name, description, drawing, references, ...(sheet ? { likeness: sheet } : {}) }, this.agentDeps));
+      const out = await this.agent(state, stage, figureDesigner({ name, description, drawing, references, ...(sheet ? { likeness: sheet } : {}) }, this.agentDepsFor(state)));
       const figure = FigureSpec.parse({ ...out, finish });
       // Tarif değişti: eski önizleme artık bu figürü göstermez.
       await putJson(this.deps.store, `${key}.json`, { ...meta, figure, figurePreview: undefined });
@@ -1455,6 +1497,15 @@ export class EpisodePipeline {
     return [...list.filter(inSeries), ...list.filter((c) => !inSeries(c))];
   }
 
+  private applyProductionEngines(state: EpisodeState): void {
+    if (!state.input.production) return;
+    for (const shot of state.shots ?? []) {
+      const engine = state.productionSceneEngines?.[shot.sceneId] ?? (state.input.world ? "3d" : "2d");
+      shot.productionEngine = engine;
+      shot.kind = engine === "ai-video" ? "ai_clip" : "still_motion";
+    }
+  }
+
   /** Çekim planı: sahne başına bir yönetmen çağrısı; çıktı kısa JSON, çizim ve hareket kodda. */
   /**
    * Bir sahneyi vektör yönetmenine planlatır ve çıktıyı doğrular: bilinmeyen varlıklar atılır, "on"/"heldBy"
@@ -1494,11 +1545,11 @@ export class EpisodePipeline {
           feedback,
           ...(images.length ? { images } : {}),
           vertical: state.input.height > state.input.width,
-          ...(state.input.world ? { world: true } : {}),
+          ...((state.productionSceneEngines?.[scene.id] === "3d" || (state.input.world && !state.productionSceneEngines?.[scene.id])) ? { world: true } : {}),
           presenter: state.input.presenter && cast!.characters.find((c) => c.reuse === state.input.presenter)?.id,
         },
         style!,
-        this.agentDeps,
+        this.agentDepsFor(state, "shots", scene.id),
       ),
     );
     // Reddedilmiş kimlikle gelen yeni tarif onun yerini alır (yeni tarif yeni anahtara, taze çizime gider).
@@ -1567,9 +1618,10 @@ export class EpisodePipeline {
     const lessons = topLessons(await loadLessons(this.deps.store), "director");
     const planned = new Map<string, ShotPlanOut["scenes"][number]["shots"]>();
     // Sahne planının girdileri: değişirse eski taslak kullanılmaz.
+    const reusableScenes = new Set<string>();
     const sigOf = (scene: (typeof script.scenes)[number], duration: number) =>
       createHash("sha256")
-        .update(JSON.stringify([scene, duration, style, cast.characters.map((c) => c.id), cast.locations.map((l) => l.id), state.input.width, state.input.height, ...(styleCraftOf(style.craftPreset ?? style.pack) ? [state.shotPlanDraft?.[script.scenes[script.scenes.indexOf(scene) - 1]?.id ?? ""]?.shots] : [])]))
+        .update(JSON.stringify([scene, duration, style, cast.characters.map((c) => c.id), cast.locations.map((l) => l.id), state.input.width, state.input.height, state.input.production?.overrides.scenes[scene.id]?.shots, ...(styleCraftOf(style.craftPreset ?? style.pack) ? [state.shotPlanDraft?.[script.scenes[script.scenes.indexOf(scene) - 1]?.id ?? ""]?.shots] : [])]))
         .digest("hex")
         .slice(0, 16);
     const draft = (state.shotPlanDraft ??= {});
@@ -1579,6 +1631,7 @@ export class EpisodePipeline {
       const sig = sigOf(scene, duration);
       const saved = draft[scene.id];
       if (saved?.sig === sig) {
+        reusableScenes.add(scene.id);
         planned.set(scene.id, saved.shots);
         this.log(msg("log.scene.planReused", { scene: scene.id }));
         return;
@@ -1588,13 +1641,16 @@ export class EpisodePipeline {
       draft[scene.id] = { sig, shots };
       await this.save(state);
     });
-    delete state.shotPlanDraft;
+    if (!state.input.production) delete state.shotPlanDraft;
     state.shotPlan = { scenes: script.scenes.map((s) => ({ sceneId: s.id, shots: /* v8 ignore next -- her sahne planlanır; planlanamazsa mapLimit zaten fırlatır */ planned.get(s.id) ?? [] })) };
     state.shots = resolveShotTimes(state.shotPlan, script.scenes.map((s) => s.id), voice);
     this.varyShots(state);
-    state.keyframes = {};
-    state.qa = {};
-    state.clips = {};
+    this.applyProductionEngines(state);
+    const preserved = new Set(state.shots.filter((shot) => state.input.production && reusableScenes.has(shot.sceneId)).map(({ id }) => id));
+    const keep = <T,>(assets?: Record<string, T>) => Object.fromEntries(Object.entries(assets ?? {}).filter(([id]) => preserved.has(id)));
+    state.keyframes = keep(state.keyframes);
+    state.qa = keep(state.qa);
+    state.clips = keep(state.clips);
     this.log(msg("log.shots.vector", { shots: state.shots.length, props: Object.keys(state.vectorProps ?? {}).length }));
   }
 
@@ -1643,7 +1699,8 @@ export class EpisodePipeline {
     // Grup küçük tutulur: her kare için bütün kontrol listesi yazılır, bozuk bir yanıt daha az kare kaybettirir.
     const pass = (list: typeof shots) => {
       const batches: (typeof shots)[] = [];
-      for (let i = 0; i < list.length; i += DRAFT_REVIEW.batch) batches.push(list.slice(i, i + DRAFT_REVIEW.batch));
+      const size = state.input.production ? 1 : DRAFT_REVIEW.batch;
+      for (let i = 0; i < list.length; i += size) batches.push(list.slice(i, i + size));
       return mapLimit(batches, this.deps.concurrency ?? 3, critique);
     };
     const critique = async (batch: typeof shots) => {
@@ -1659,8 +1716,8 @@ export class EpisodePipeline {
       if (!items.length) return;
       try {
         const out = look
-          ? await this.agent(state, stage, filmCritic(items, { tall: timeline.height > timeline.width, palette: look.palette, subtitles: timeline.captions.length > 0 }, this.agentDeps))
-          : await this.agent(state, stage, sceneCritic(items, known, this.agentDeps, subtitles, style, state.input.world === true));
+          ? await this.agent(state, stage, filmCritic(items, { tall: timeline.height > timeline.width, palette: look.palette, subtitles: timeline.captions.length > 0 }, this.agentDepsFor(state, stage, batch[0]?.sceneId)))
+          : await this.agent(state, stage, sceneCritic(items, known, this.agentDepsFor(state, stage, batch[0]?.sceneId), subtitles, style, state.input.world === true));
         const asked = new Set(items.map((i) => i.shotId));
         for (const s of out.shots) {
           if (!asked.has(s.shotId)) continue;
@@ -2038,6 +2095,7 @@ export class EpisodePipeline {
     });
     state.shots = resolveShotTimes(state.shotPlan!, script.scenes.map((s) => s.id), voice);
     this.varyShots(state);
+    this.applyProductionEngines(state);
     // Düzeltilen planın yeni nesne/mekânları çizilir.
     await this.vectorPropsDraw(state);
     await this.narratedActions(state);
@@ -2115,7 +2173,7 @@ export class EpisodePipeline {
       const out = await this.agent(
         state,
         "voice",
-        pronouncer({ language: state.input.lang, text: scenes.map((s) => s.narration).join("\n\n"), known: Object.keys(known) }, this.agentDeps),
+        pronouncer({ language: state.input.lang, text: scenes.map((s) => s.narration).join("\n\n"), known: Object.keys(known) }, this.agentDepsFor(state)),
       );
       for (const t of out.terms) {
         const parsed = PronunciationEntry.safeParse({ lang: pronunciationLanguage(state.input.lang), written: t.written, spoken: t.spoken });
@@ -2202,7 +2260,7 @@ export class EpisodePipeline {
   private async curate(state: EpisodeState, book: LessonBook): Promise<void> {
     try {
       await curateLessons(book, {
-        deps: this.agentDeps,
+        deps: this.agentDepsFor(state),
         onCall: async (target, res, before) => {
           await this.agent(state, "review", Promise.resolve(res));
           this.log(msg("log.lessons.curated", { target, before, after: res.data.rules.length }));
@@ -2329,7 +2387,7 @@ export class EpisodePipeline {
     const topic = title && title !== state.input.topic ? `${title} (${state.input.topic})` : state.input.topic;
     let out: SetDressOut;
     try {
-      out = await this.agent(state, "keyframes", setDresser({ topic, places: places.map((p) => ({ ...p, props: propsIn(p.id) })) }, this.agentDeps));
+      out = await this.agent(state, "keyframes", setDresser({ topic, places: places.map((p) => ({ ...p, props: propsIn(p.id) })) }, this.agentDepsFor(state)));
     } catch (e) {
       this.log(msg("log.sets.skipped", { error: errorText(e) }));
       return;
@@ -2502,7 +2560,7 @@ export class EpisodePipeline {
         out = await this.agent(
           state,
           "keyframes",
-          vectorDesigner({ ...view.designer(frontMeta), lineStyle: lineStyleOf(state), front, references, fix, previous }, state.style!, this.agentDeps),
+          vectorDesigner({ ...view.designer(frontMeta), lineStyle: lineStyleOf(state), front, references, fix, previous }, state.style!, this.agentDepsFor(state)),
         );
       } catch (e) {
         // Tasarımcının kendi hatası bir çizim hakkı yer; iptal gibi diğer hatalar yukarı çıkar.
@@ -2771,7 +2829,7 @@ export class EpisodePipeline {
       log: (text) => this.log(text),
       save: (state) => this.save(state),
       agent: (state, stage, call) => this.agent(state, stage, call),
-      agentDeps: () => this.agentDeps,
+      agentDeps: () => this.agentDepsFor(),
       runOptions: (state, stage, signal, refId) => this.runOptions(state, stage, signal, refId),
       music: (state, timeline) => this.music(state, timeline),
       soundEffects: (state, timeline) => this.soundEffects(state, timeline),
@@ -2836,7 +2894,7 @@ export class EpisodePipeline {
       const choice = state.input.stylePack;
       state.styleReference = undefined;
       if (choice === STYLE_CUSTOM) {
-        state.style = await this.agent(state, "style", artDirector(this.brief(state), this.agentDeps));
+        state.style = await this.agent(state, "style", artDirector(this.brief(state), this.agentDepsFor(state)));
         this.log(msg("log.style.custom", { style: state.style.artStyle }));
         return;
       }
@@ -2849,7 +2907,7 @@ export class EpisodePipeline {
         this.log(msg("log.style.series", { series: String(seriesOf(state)), pack: packName(pack.id) }));
       } else {
         // "auto" (varsayılan): hazır paketlerden konuya uyanı ucuz bir ajan seçer.
-        const pick = await this.agent(state, "style", stylePicker(this.brief(state), STYLE_PACKS, this.agentDeps));
+        const pick = await this.agent(state, "style", stylePicker(this.brief(state), STYLE_PACKS, this.agentDepsFor(state)));
         pack = stylePackOf(pick.packId) ?? STYLE_PACKS[0]!;
         this.log(msg("log.style.auto", { pack: packName(pack.id), reason: pick.reason }));
       }
@@ -2858,7 +2916,7 @@ export class EpisodePipeline {
 
     story: async (state) => {
       const research = researchContext(await loadResearch(this.deps.store, state.id));
-      state.story = await this.agent(state, "story", storyArchitect({ ...this.brief(state), ...(research ? { research } : {}) }, this.agentDeps));
+      state.story = await this.agent(state, "story", storyArchitect({ ...this.brief(state), ...(research ? { research } : {}) }, this.agentDepsFor(state)));
       this.log(msg("log.story.done", { title: state.story.title, beats: state.story.beats.length }));
     },
 
@@ -2874,14 +2932,14 @@ export class EpisodePipeline {
         draft = state.scriptDraft.script;
         this.log(msg("log.script.draftReused"));
       } else {
-        draft = await this.agent(state, "script", screenwriter(brief, state.story, this.agentDeps));
+        draft = await this.agent(state, "script", screenwriter(brief, state.story, this.agentDepsFor(state)));
         state.scriptDraft = { sig, script: draft };
         await this.save(state);
       }
       const count = (s: typeof draft) => s.scenes.reduce((n, sc) => n + sc.narration.split(/\s+/).length, 0);
       this.log(msg("log.script.draft", { scenes: draft.scenes.length, words: count(draft) }));
       // İkinci geçiş: senaryo doktoru açılışı, temposu ve doğruluğu düzeltir. Sahne kimlikleri değişmez.
-      const doctored = await this.agent(state, "script", scriptDoctor(brief, state.story, draft, this.agentDeps));
+      const doctored = await this.agent(state, "script", scriptDoctor(brief, state.story, draft, this.agentDepsFor(state)));
       const ids = (s: typeof draft) => s.scenes.map((sc) => sc.id).join(",");
       state.script = ids(doctored.script) === ids(draft) ? doctored.script : draft;
       state.scriptNotes = doctored.notes;
@@ -2914,7 +2972,7 @@ export class EpisodePipeline {
         castingDirector(
           state.script,
           state.style,
-          this.agentDeps,
+          this.agentDepsFor(state),
           library.map(({ id, name, description }) => ({ id, name, description })),
           bank.map((c) => ({ name: c.name, role: this.bankRole(state, c) })),
         ),
@@ -3059,7 +3117,7 @@ export class EpisodePipeline {
       });
       if (todo.length === 0) { delete state.pronunciationPlan; return; }
 
-      const requestFor = (text: string): GenerationRequest => {
+      const requestFor = (text: string, run: RunOptions): GenerationRequest => {
         const base: GenerationRequest = {
           capability: "tts_timestamps",
           quality: "standard",
@@ -3068,25 +3126,25 @@ export class EpisodePipeline {
           language: state.input.lang,
         };
         // Zamanlamalı TTS (ElevenLabs) seçilemiyorsa düz TTS + tahmini zamanlama.
-        const policy = this.runOptions(state, "voice").policy;
-        return gateway.plan(base, policy).length > 0 ? base : { ...base, capability: "tts" };
+        const supportsTiming = run.production ? !!productionRoute(run.production.profile, "voice", "tts_timestamps", run.production.sceneId) : gateway.plan(base, run.policy).length > 0;
+        return supportsTiming ? base : { ...base, capability: "tts" };
       };
 
       // Bölüm tek bir sesle anlatılır: ilk sahneyi üreten sağlayıcıya sabitlenir.
       // Ortada başka sağlayıcıya düşmek anlatıcının sesini değiştirirdi.
-      const sample = requestFor(todo[0]!.narration);
-      const provider =
-        state.voiceProviderId ?? gateway.plan(sample, this.runOptions(state, "voice").policy)[0]?.adapter.id;
-      if (!provider) throw new LocalizedError(msg("err.voice.noProvider"));
+      const baseline = this.runOptions(state, "voice");
+      const sample = requestFor(todo[0]!.narration, baseline);
+      const provider = baseline.production ? undefined : state.voiceProviderId ?? gateway.plan(sample, baseline.policy)[0]?.adapter.id;
+      if (!baseline.production && !provider) throw new LocalizedError(msg("err.voice.noProvider"));
 
       // Kota ön kontrolü: para harcamadan, yarıda kalmadan önce.
       const chars = todo.reduce((n, s) => n + s.narration.length, 0);
-      const quota = await gateway.quota(provider);
+      const quota = provider ? await gateway.quota(provider) : undefined;
       if (quota && quota.unit === "chars" && quota.limit - quota.used < chars) {
         const reset = quota.resetsAt ? msg("err.voice.quotaReset", { date: new Date(quota.resetsAt).toLocaleDateString("tr-TR") }) : "";
         throw new QuotaError(
           msg("err.voice.quota", {
-            provider,
+            provider: provider!,
             chars: chars.toLocaleString("tr-TR"),
             left: (quota.limit - quota.used).toLocaleString("tr-TR"),
             plan: quota.plan ?? "plan",
@@ -3101,10 +3159,10 @@ export class EpisodePipeline {
       const said: Record<string, string> = {};
       for (const scene of todo) {
         const run = this.runOptions(state, "voice", opts.signal, scene.id);
-        run.policy = { ...run.policy, allow: [provider] };
+        if (provider) run.policy = { ...run.policy, allow: [provider] };
         const plan = sayPlan(scene.narration, terms, language);
         Object.assign(said, plan.used);
-        const res = await gateway.generate(requestFor(plan.spoken), run);
+        const res = await gateway.generate(requestFor(plan.spoken, run), run);
         state.voiceProviderId = res.providerId;
         const file = res.files[0]!;
         const bytes = await this.bytes(file.key);
@@ -3153,7 +3211,7 @@ export class EpisodePipeline {
           style,
           durations,
           { aiClipRatio: state.input.aiClipRatio, motionMode, cast: state.cast },
-          this.agentDeps,
+          this.agentDepsFor(state),
         ),
       );
       state.shots = resolveShotTimes(
@@ -3174,10 +3232,15 @@ export class EpisodePipeline {
     keyframes: async (state, opts) => {
       const { shots, style } = state;
       if (!shots || !style) throw new LocalizedError(msg("err.missing", { what: "shots/style" }));
-      if (motionModeOf(state.input) === "vector") return this.vectorProps(state);
+      const vector = motionModeOf(state.input) === "vector";
+      if (vector) {
+        if (!state.input.production) return this.vectorProps(state);
+        await this.vectorPropsDraw(state);
+        await this.vectorPreviews(state);
+      }
       state.keyframes ??= {};
       const keyframes = state.keyframes;
-      const todo = shots.filter((s) => !keyframes[s.id] && !state.archives?.[s.id]);
+      const todo = shots.filter((s) => !keyframes[s.id] && !state.archives?.[s.id] && (!vector || s.productionEngine === "ai-video"));
 
       const qaOn = state.input.qa !== false;
       const redraws = this.deps.qaRedraws ?? 1;
@@ -3257,6 +3320,7 @@ export class EpisodePipeline {
           await this.save(state);
           this.log(msg("log.clip.done", { shot: shot.id, provider: res.providerId }));
         } catch (e) {
+          if (state.input.production) throw e;
           // Klip üretilemezse çekim hareketlendirilmiş resim olarak kalır; bölüm durmaz.
           this.log(msg("log.clip.skipped", { shot: shot.id, error: errorText(e) }));
         }
@@ -3266,10 +3330,18 @@ export class EpisodePipeline {
     timeline: async (state) => {
       if (motionModeOf(state.input) === "vector") this.reverseShots(state);
       const vector = motionModeOf(state.input) === "vector" ? await this.vectorAssets(state, "timeline") : {};
-      if (motionModeOf(state.input) === "vector") await this.mathBoards(state);
+      if (motionModeOf(state.input) === "vector" && !state.input.production) await this.mathBoards(state);
       state.timeline = withSets(buildTimeline(state, (key) => key, vector), state);
-      if (motionModeOf(state.input) === "vector" && state.input.sfx !== false) await this.soundEffects(state, state.timeline);
-      if (state.input.music !== false) await this.music(state, state.timeline);
+      if (state.input.production) {
+        const duration = state.timeline.durationInFrames / state.timeline.fps;
+        const min = state.input.parentProductionEpisodeId ? 30 : 480;
+        const max = state.input.parentProductionEpisodeId ? 60 : 900;
+        if (duration < min || duration > max) {
+          throw new Error(`Narrated cut is ${duration.toFixed(1)} s. Revise the script to reach ${min}–${max} s.`);
+        }
+      }
+      if (!state.input.production && motionModeOf(state.input) === "vector" && state.input.sfx !== false) await this.soundEffects(state, state.timeline);
+      if (!state.input.production && state.input.music !== false) await this.music(state, state.timeline);
       const sec = state.timeline.durationInFrames / state.timeline.fps;
       this.log(msg("log.timeline.done", { min: (sec / 60).toFixed(1), visuals: state.timeline.visuals.length }));
     },
@@ -3363,7 +3435,7 @@ export class EpisodePipeline {
       // Sahne süresi: sonraki sahnenin başına (sonuncusu videonun sonuna) kadar; ajan Short aralığını buna göre seçer.
       const sceneSec = Object.fromEntries(starts.map(([id, at], i) => [id, (starts[i + 1]?.[1] ?? durationSec) - at]));
       try {
-        const pkg = await this.agent(state, "package", packager({ story, script, lang: state.input.lang, durationSec, sceneSec }, this.agentDeps));
+        const pkg = await this.agent(state, "package", packager({ story, script, lang: state.input.lang, durationSec, sceneSec }, this.agentDepsFor(state)));
         const description = fullDescription(pkg, chapterLines(pkg.chapters, Object.fromEntries(starts)), [...historyCredits(state), ...archiveCredits(state), ...await researchCredits(this.deps.store, state)]);
         thumbnailText = pkg.thumbnailText.trim() || thumbnailText;
         state.package = { title: pkg.title.trim(), thumbnailText, description, tags: pkg.tags, short: { ...pkg.short, title: pkg.short.title.trim() }, at: new Date().toISOString() };
@@ -3373,10 +3445,14 @@ export class EpisodePipeline {
         this.log(msg("log.package.done", { path: file }));
       } catch (e) {
         this.log(msg("log.package.failed", { error: errorText(e) }));
+        if (state.input.production) {
+          const credits = await researchCredits(this.deps.store, state);
+          state.package = { title: story.title, thumbnailText, description: [story.logline, ...credits].filter(Boolean).join("\n"), tags: [], at: new Date().toISOString() };
+        }
       }
       // Footage Short'unun kapağı videonun kendi karesidir (dikey, kanca yazısıyla); yatay küçük resim çizilmez. Filmin
       // kapağı da kendi karesidir: küçük resim kompozisyonu film sahnesini çizemez.
-      if (state.input.footage || state.input.motion) {
+      if (state.input.footage || state.input.motion || state.input.production) {
         try {
           const output = join(dir, `${state.id}.jpg`);
           await writeFile(output, await posterFrame(render.path, state.input.motion ? filmPosterMs(timeline) : posterMs(timeline)));
@@ -3401,6 +3477,10 @@ export class EpisodePipeline {
     },
 
     short: async (state) => {
+      if (state.input.production) {
+        state.productionShorts = await createProductionShorts(this.deps.store, state, this.agentDepsFor(state, "short"));
+        return;
+      }
       const { timeline, render, script, voice } = state;
       if (!timeline || !render || !script || !voice) throw new LocalizedError(msg("err.missing", { what: "timeline/render/script/voice" }));
       delete state.short;
@@ -3413,8 +3493,8 @@ export class EpisodePipeline {
       const short = shortTimeline(timeline, range.fromMs, range.toMs);
       // Short ek çıktıdır: üretilemezse bölüm yine hazırdır.
       try {
-        if (motionModeOf(state.input) === "vector" && state.input.sfx !== false) await this.soundEffects(state, short);
-        if (state.input.music !== false) await this.music(state, short);
+        if (!state.input.production && motionModeOf(state.input) === "vector" && state.input.sfx !== false) await this.soundEffects(state, short);
+        if (!state.input.production && state.input.music !== false) await this.music(state, short);
         // Bölümün varlıkları render aşamasında indirildi; kısa için üretilen ses izleri henüz render klasöründe yok.
         for (const a of short.audio) {
           const target = join(publicDir, ...a.assetUrl.split("/"));

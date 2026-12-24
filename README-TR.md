@@ -357,3 +357,13 @@ Mimari kararlar ve planlanan işler [proje planında](docs/PROJE_PLANI.md), sür
 ## Lisans
 
 [MIT](LICENSE) © 2026 Ersin KOÇ. Üçüncü taraf bileşenler, üretilen medya ve referans varlıklar kendi koşullarına tabidir; [Remotion lisansını](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md), medya sağlayıcınızın koşullarını ve her varlığın kaynak lisansını inceleyin.
+
+## Knowledge Content Factory
+
+Yerel Studio'da **Production** bölümünü açın. Dil, hedef kitle, isteğe bağlı karakter ve ses kimliğiyle kanal oluşturun. Kullanım izni olan PDF, EPUB, düz metin, Markdown veya HTTPS sayfalarını ekleyip bölüm için kaynak sürümlerini seçin. PDF ayıklama için `pdftotext` gerekir.
+
+Üretim kuyruğunda taslakları başlatın veya sürdürün. Bölüm düzenleyicisinde senaryo, karakter referansı ve önizleme onaylarını verin. Görsel üretimden önce Production içinde sahne planını onaylayın. Uzun bölüm, kendi senaryosu ve onayları olan üç ila beş dikey taslak çıkarır.
+
+Ollama'yı `OLLAMA_NO_CLOUD=1` ile yerelde çalıştırın ve kurulu Qwen modellerinin kimliklerini seçin. FLUX ve Wan için ComfyUI, anlatım için VieNeu-TTS v3 Turbo sunucusu kullanılabilir. `pnpm ys doctor --check-local` ile yerel servis erişimini denetleyin.
+
+Ücretli üretim için sunucu izni, bölümün veri paylaşım onayı, sağlayıcı anahtarı, aylık VND bütçesi ve döviz kuru gerekir. Ücret belirsizse tekrar denemeden önce kaydı uzlaştırın. Teslim onayından sonra video, SRT, kapak, metadata, kaynaklar, maliyet raporu ve doğrulama özeti `.data/episodes/<id>/delivery/` altında kullanılabilir.

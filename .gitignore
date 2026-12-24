@@ -21,3 +21,5 @@ coverage/
 
 # GPU sürücüsünün render sırasında çalışma klasörüne bıraktığı günlük klasörü.
 NVIDIA Corporation/
+
+.tmp/

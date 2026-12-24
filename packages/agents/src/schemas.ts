@@ -46,6 +46,20 @@ export const ScriptOut = z.object({
 });
 export type ScriptOut = z.infer<typeof ScriptOut>;
 
+const ShortDraft = z.object({
+  title: z.string().trim().min(3).max(90),
+  scenes: z.array(Scene).min(1).max(4),
+});
+export const productionTopicSchema = z.object({
+  series: z.string().trim().min(3).max(100),
+  topics: z.array(z.object({
+    title: z.string().trim().min(3).max(180),
+    sourceIds: z.array(z.string()).min(1).max(4),
+  })).min(3).max(6),
+});
+
+export const productionShortSchema = (count: number) => z.object({ shorts: z.array(ShortDraft).length(count) });
+
 /** Gerçek bir şeyin referans görseli için arama sorgusu (Wikipedia/Commons); tasarımcı görseli görerek çizer. */
 export const REFERENCE_QUERY_HINT = "For a REAL person, place, building, object, uniform, vehicle or artwork: a short English search query that finds a photo or painting of it on Wikipedia/Wikimedia (e.g. \"Intel C4004\", \"Hagia Sophia exterior\", \"Mehmed II Bellini portrait\", \"Janissary uniform 17th century\"). Omit for invented or generic things.";
 

@@ -195,6 +195,9 @@ importers:
       '@ys/storage':
         specifier: workspace:*
         version: link:../storage
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/pipeline:
     dependencies:
@@ -234,6 +237,9 @@ importers:
       world-atlas:
         specifier: 2.0.2
         version: 2.0.2
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/d3-geo':
         specifier: 3.1.1

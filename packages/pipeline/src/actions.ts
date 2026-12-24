@@ -144,7 +144,7 @@ export function approve(state: EpisodeState, gate: Gate): void {
  * Görüntü değişti (yeniden çizim, notla yeniden oluşturma): önizleme onayı geri alınır, render'dan önce yine durulur
  * (yapımcı yeni çekimleri görmeden render alınmasın).
  */
-function reviewAgain(state: EpisodeState): void {
+export function reviewAgain(state: EpisodeState): void {
   if (state.approvals) delete state.approvals.preview;
 }
 

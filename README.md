@@ -355,3 +355,17 @@ Architecture decisions and planned work are in the [project plan](docs/PROJE_PLA
 ## License
 
 [MIT](LICENSE) © 2026 Ersin KOÇ. Third-party components, generated media and reference assets retain their own terms; see the [Remotion license](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md), your media providers' terms and each asset's source license.
+
+## Knowledge Content Factory
+
+Open **Production** in the local Studio. Create a channel with a language, audience, optional character-bank identity and voice. Import rights-cleared PDF, EPUB, plain text, Markdown or a public HTTPS page, then select source revisions when creating episode drafts. PDF extraction uses `pdftotext`. A topic can seed an episode without being treated as evidence.
+
+Run or resume drafts from the production queue. Use the episode editor for script, character references and preview approvals. Approve the storyboard in Production before generating scene media. The scene editor controls the animation engine and model overrides. The long episode creates three to five independently scripted vertical drafts for their own approvals and exports.
+
+Install Qwen and Qwen-VL weights in a local Ollama service with `OLLAMA_NO_CLOUD=1`. Use the exact installed model IDs in Production. For local images and clips configure the bundled FLUX and Wan ComfyUI workflows against a numeric loopback endpoint. For narration, set `YS_VIENEU_URL` to a local VieNeu-TTS v3 Turbo OpenAI-compatible server. Keep the model, media and voice licenses with production records. Run `pnpm ys doctor --check-local` to check service reachability.
+
+Enable paid calls only after configuration and approval. The server needs `YS_ALLOW_PAID_GENERATION=1`, an episode data-sharing approval, approved provider credentials, a monthly VND limit and a VND/USD conversion rate. For Anthropic structured generation supply explicit model bounds and prices in `YS_ANTHROPIC_PRODUCTION_RATES`. Each production call uses one exact provider. Review uncertain charges in Production before retrying.
+
+After technical QC and advisory review, approve delivery and download the video, SRT, thumbnail, metadata, credits, cost report and checksum manifest. The files also live under `.data/episodes/<id>/delivery/`. The Studio prepares local files for publishing. You can attach authorized music and sound effects from your own files.
+
+Run `pnpm test`, `pnpm typecheck` and `pnpm studio:build`. Run `pnpm exec tsx scripts/production-render-smoke.ts` for the rights-cleared renderer fixture or append an output directory and `--vieneu` to exercise real narration.

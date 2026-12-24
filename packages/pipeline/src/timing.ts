@@ -144,7 +144,7 @@ export function buildTimeline(
         durationInFrames: Math.max(1, toFrame(shot.endMs) - fromFrame), ambience: "none", playbackRate: 1,
         motion: { type: "none", zoomFrom: 1, zoomTo: 1, panX: 0 }, fit: "contain", archiveSource: archive.source }];
     }
-    if (shot.vector) {
+    if (shot.vector && (shot.productionEngine !== "ai-video" || !state.clips?.[shot.id])) {
       const fromFrame = toFrame(shot.startMs);
       return [
         {
@@ -155,7 +155,12 @@ export function buildTimeline(
           fromFrame,
           durationInFrames: Math.max(1, toFrame(shot.endMs) - fromFrame),
           ambience: shot.ambience ?? "none",
-          vector: shot.vector,
+          vector: shot.productionEngine === "motion" ? {
+            ...shot.vector, layers: [], key: undefined, callout: undefined, crowd: undefined,
+            texts: shot.vector.texts.length ? shot.vector.texts : [{ text: shot.description.slice(0, 64), x: 960, y: 480, style: "title", anims: [] }],
+          } : shot.vector,
+          ...(input.parentProductionEpisodeId ? { portraitLayout: true } : {}),
+          ...(shot.productionEngine ? { world: shot.productionEngine === "3d" } : {}),
           ...((state.style?.craftPreset ?? state.style?.pack) ? { stylePack: state.style!.craftPreset ?? state.style!.pack } : {}),
           ...(state.mathBoards?.[shot.id] ? { overlay: assetPath(state.mathBoards[shot.id]!) } : {}),
           // Sahnenin ilk çekimi (bölümün ilki değil): katmanlar geçişten sonra sırayla belirir (@ys/video entrance.ts).
@@ -208,6 +213,12 @@ export function buildTimeline(
       },
     ];
   });
+
+  for (const track of state.productionAudio ?? []) {
+    const fromFrame = Math.round(track.startSec * fps);
+    const durationInFrames = Math.min(toFrame(totalMs) - fromFrame, toFrame(track.durationMs));
+    if (durationInFrames > 0) audio.push({ role: track.role, assetUrl: assetPath(track.key), fromFrame, durationInFrames, volume: track.volume });
+  }
 
   const captions = sceneIds.flatMap((id) =>
     (voice[id]?.words ?? []).map((w) => ({

@@ -210,7 +210,7 @@ export function Episode({ timeline }: EpisodeProps) {
                     typography={timeline.typography}
                     speech={timeline.speech}
                     ambience={v.ambience}
-                    world={timeline.world === true}
+                    world={v.world ?? (timeline.world === true)}
                   />
                   {v.overlay && <MathBoard url={v.overlay} />}
                 </AbsoluteFill>

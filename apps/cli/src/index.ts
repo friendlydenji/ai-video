@@ -14,7 +14,7 @@ import {
   type RefInput,
   type RunOptions,
 } from "@ys/media-gateway";
-import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
+import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, proposeProductionTopics, runProductionQueue, saveLessons, writeProductionDelivery } from "@ys/pipeline";
 import { createStoreFromEnv } from "@ys/storage";
 import { bankCommand } from "./bank.ts";
 import { samplesCommand } from "./styles.ts";
@@ -81,6 +81,9 @@ Komutlar:
               new için: [--motion animated|mixed|still|vector] [--manual: onaylarda dur] [--no-qa: kare kontrolü kapalı] [--no-realism: gerçeklik denetimi kapalı] [--side-views: yürüyen karakterlere yan görünüş] [--world: 3D sahne, vektör modunda; karakterler 3D figür, kamera hareketli] [--no-reverse-views: odalara ters açı çizilmez] [--no-set-dressing: odalara set eşyası konmaz] [--no-captions: altyazı videoya gömülmez, yalnız .srt] [--line outline|flat|sketch|ink]
               [--series "Seri adı"] [--style-pack auto|custom|<paket>]  (paketler: pnpm ys styles)
               [--presenter <banka kimliği>] [--with <kimlik,kimlik>]  bankadan sunucu/karakter (vektör; bölüm onların stiline geçer)
+  production queue                  Run the persistent production queue
+  production topics <channel>        Draft topics from a channel’s evidence
+  production export <id>            Write approved publishing-ready files
   render-demo                       API'siz yerel Remotion testi (FFmpeg görselleri)
   lessons [--curate]                Orkestratörün ders defteri; --curate benzer kuralları birleştirir (Claude çağırır, ~$0.01)
 
@@ -317,12 +320,28 @@ async function main(): Promise<void> {
     return bankCommand({ pipeline, store, print: (l) => console.log(l) }, positionals[1], positionals[2], values);
   }
 
-  if (command === "episode" || command === "render-demo") {
+  if (command === "episode" || command === "render-demo" || command === "production") {
     const store = createStoreFromEnv(process.env);
     const log = (m: string) => console.error(m);
     const gateway = new MediaGateway({ providers, store, ledger, log: (m) => log(`  · ${m}`) });
     const pipeline = new EpisodePipeline({ gateway, store, ledger, workDir: WORK_DIR, log, agentDeps: { log } });
     if (command === "render-demo") return renderDemo(pipeline, store);
+    if (command === "production") {
+      if (positionals[1] === "queue") {
+        const controller = new AbortController();
+        process.once("SIGINT", () => controller.abort());
+        process.once("SIGTERM", () => controller.abort());
+        return runProductionQueue(store, pipeline, controller.signal);
+      }
+      if (positionals[1] === "topics" && positionals[2]) {
+        return proposeProductionTopics(store, ledger, positionals[2]);
+      }
+      if (positionals[1] === "export" && positionals[2]) {
+        console.log(await writeProductionDelivery(store, ledger, WORK_DIR, positionals[2]));
+        return;
+      }
+      throw new Error("Use production queue, production topics <channel-id> or production export <episode-id>.");
+    }
     return episodeCommand(pipeline, positionals[1], positionals[2], {
       ...values,
       noQa: values["no-qa"],

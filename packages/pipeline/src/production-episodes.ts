@@ -1,0 +1,95 @@
+import { createHash } from "node:crypto";
+import { ProductionId, ProductionOverrides, ProductionProfile } from "@ys/core";
+import type { AssetStore } from "@ys/storage";
+import { EpisodeRepo, invalidateFrom, newEpisodeState, reviewAgain } from "./actions.ts";
+import { withBankChoice } from "./library.ts";
+import { acquireLock } from "./lock.ts";
+import { EpisodeProductionOptions, loadProductionChannel, retrieveProductionEvidence } from "./production-library.ts";
+import { initializeResearch } from "./research.ts";
+import type { EpisodeState } from "./state.ts";
+
+export async function createProductionEpisode(store: AssetStore, channelId: string, raw: unknown): Promise<EpisodeState> {
+  const options = EpisodeProductionOptions.parse(raw);
+  const channel = await loadProductionChannel(store, channelId);
+  const profile = ProductionProfile.parse({
+    channelId, defaults: channel.defaults, channelStages: channel.stages, budget: channel.budget, animationTargets: channel.animationTargets,
+    overrides: options.overrides, allowPaidDataSharing: options.allowPaidDataSharing,
+  });
+  const state = newEpisodeState(await withBankChoice(store, {
+    topic: options.topic, lang: channel.language, targetSec: channel.minutes * 60, tier: "economy",
+    motionMode: "vector", aiClipRatio: 0.05, budgetUsd: 0, autoApprove: false,
+    music: false, sfx: false, short: true, qa: true, realism: false, reverseViews: false,
+    setDressing: false, captions: true,
+    world: options.render3d, styleHint: [channel.style, `Audience: ${channel.audience}`].filter(Boolean).join(". "),
+    presenter: channel.presenter, voiceId: channel.voiceId, series: channel.name,
+    width: 1920, height: 1080, fps: 30, production: profile,
+  }));
+  state.productionShortCount = channel.shorts;
+  const evidence = await retrieveProductionEvidence(store, channelId, options.sources, options.topic);
+  const normalized = options.topic.toLowerCase().normalize("NFKC").replace(/\s+/g, " ");
+  state.id = `prod-${createHash("sha256").update(JSON.stringify([channelId, normalized])).digest("hex").slice(0, 26)}`;
+  const release = await acquireLock(store, state.id);
+  try {
+    if (await store.get(`episodes/${state.id}/state.json`)) {
+      return await new EpisodeRepo(store).load(state.id);
+    }
+    await initializeResearch(store, state.id, evidence);
+    await new EpisodeRepo(store).save(state);
+    return state;
+  } finally {
+    await release();
+  }
+}
+
+export function storyboardFingerprint(state: EpisodeState): string | undefined {
+  if (!state.done.shots || !state.shots?.length) return undefined;
+  return createHash("sha256").update(JSON.stringify([state.shots, state.script, state.concept?.selected, state.productionSceneEngines])).digest("hex");
+}
+
+export function approveProductionStoryboard(state: EpisodeState): void {
+  const fingerprint = storyboardFingerprint(state);
+  if (!state.input.production || !fingerprint || !state.approvals?.concept) {
+    throw new Error("Finish shot planning and approve the concept before approving the storyboard.");
+  }
+  state.productionStoryboardApproval = fingerprint;
+}
+
+export const ProductionSceneEngine = ["2d", "motion", "3d", "ai-video"] as const;
+type SceneEngine = typeof ProductionSceneEngine[number];
+
+export async function editProductionScene(
+  store: AssetStore, id: string, sceneId: string, rawOverrides: unknown, engine?: SceneEngine,
+): Promise<void> {
+  ProductionId.parse(id);
+  ProductionId.parse(sceneId);
+  const repo = new EpisodeRepo(store);
+  const release = await acquireLock(store, id);
+  try {
+    const state = await repo.load(id);
+    if (!state.input.production || !state.script?.scenes.some((scene) => scene.id === sceneId)) throw new Error("Production scene not found.");
+    const overrides = ProductionOverrides.parse({ scenes: { [sceneId]: rawOverrides } }).scenes[sceneId]!;
+    const current = state.input.production.overrides.scenes[sceneId];
+    const shotsChanged = JSON.stringify(current?.shots) !== JSON.stringify(overrides.shots);
+    const voiceChanged = JSON.stringify(current?.voice) !== JSON.stringify(overrides.voice);
+    state.input.production.overrides.scenes[sceneId] = overrides;
+    if (engine) (state.productionSceneEngines ??= {})[sceneId] = engine;
+    const shots = state.shots?.filter((shot) => shot.sceneId === sceneId) ?? [];
+    for (const shot of shots) {
+      if (engine) {
+        shot.kind = engine === "ai-video" ? "ai_clip" : "still_motion";
+        shot.productionEngine = engine;
+      }
+      delete state.keyframes?.[shot.id];
+      delete state.clips?.[shot.id];
+      delete state.qa?.[shot.id];
+      (state.redraws ??= {})[shot.id] = (state.redraws[shot.id] ?? 0) + 1;
+    }
+    if (voiceChanged) delete state.voice?.[sceneId];
+    delete state.productionStoryboardApproval;
+    reviewAgain(state);
+    invalidateFrom(state, voiceChanged ? "voice" : shotsChanged ? "shots" : "keyframes");
+    await repo.save(state);
+  } finally {
+    await release();
+  }
+}

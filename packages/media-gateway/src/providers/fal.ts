@@ -91,6 +91,7 @@ export class FalAdapter implements ProviderAdapter {
 
     // Gönderildi: bundan sonraki hata ücretlendirilmiş bir işin hatasıdır.
     return afterSubmit(submit.request_id, async () => {
+      await ctx.onSubmitted?.(submit.request_id);
       try {
         const done = await pollUntil(
           async () => {

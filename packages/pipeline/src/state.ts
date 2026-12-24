@@ -7,7 +7,7 @@ import type { StyleComparison, StyleReference, styleSamples } from "./style-comp
 import type { ArchiveImage, ArchiveCandidate } from "@ys/core";
 import type { CastOut, LessonTarget, MotionMode, ScriptOut, ShotPlanOut, StoryOut, StyleBibleOut } from "@ys/agents";
 import type { Ambience, AssetCheck, BudgetTier, FlagSpec, LineStyle, MapSpec, MotionFilm, Msg, SceneBelow, ShotReviewRecord, Timeline, VectorShot, WordTiming } from "@ys/core";
-import { scenesBelow, stylePackOf } from "@ys/core";
+import { scenesBelow, stylePackOf, type ProductionProfile } from "@ys/core";
 import type { FootageAssets, FootageCut, FootageInput, FootagePlan, FootageScan } from "./footage.ts";
 import type { YoutubeInput, YoutubeState } from "./youtube.ts";
 import type { MotionInput } from "./motion.ts";
@@ -53,6 +53,8 @@ export const GATES = {
 export type Gate = keyof typeof GATES;
 
 export interface EpisodeInput {
+  production?: ProductionProfile;
+  parentProductionEpisodeId?: string;
   topic: string;
   lang: string;
   targetSec: number;
@@ -168,6 +170,7 @@ export interface SceneVoice {
 }
 
 export interface PlannedShotState {
+  productionEngine?: "2d" | "motion" | "3d" | "ai-video";
   intent?: ShotIntent;
   id: string;
   sceneId: string;
@@ -256,6 +259,12 @@ export interface EpisodeError {
 }
 
 export interface EpisodeState {
+  productionShortCount?: number;
+  productionShorts?: string[];
+  productionStoryboardApproval?: string;
+  productionDeliveryApproval?: string;
+  productionAudio?: { key: string; role: "music" | "sfx"; startSec: number; durationMs: number; volume: number; rights: string }[];
+  productionSceneEngines?: Record<string, NonNullable<PlannedShotState["productionEngine"]>>;
   id: string;
   createdAt: string;
   input: EpisodeInput;
@@ -427,7 +436,7 @@ export function isApproved(state: EpisodeState, gate: Gate): boolean {
   if (gate === "concept" && (state.input.footage || state.input.motion)) return true;
   // Barajı geçemeyen sahne varken render otomatik onaylanmaz: yapımcı ya yeniden oluşturur ya da bilerek onaylar (12 Kas).
   if (gate === "preview" && draftBelow(state).length) return Boolean(state.approvals?.preview);
-  return Boolean(state.input.autoApprove || state.approvals?.[gate]);
+  return Boolean((!state.input.production && state.input.autoApprove) || state.approvals?.[gate]);
 }
 
 export function motionModeOf(input: EpisodeInput): MotionMode {

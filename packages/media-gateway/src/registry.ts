@@ -7,6 +7,7 @@ import { ElevenLabsMusicAdapter, ElevenLabsSfxAdapter, ElevenLabsSttAdapter, Ele
 import { FalAdapter } from "./providers/fal.ts";
 import { FAL_MODELS } from "./providers/fal-models.ts";
 import { GeminiImageAdapter, GeminiTtsAdapter, OmniVideoAdapter, VeoAdapter } from "./providers/gemini.ts";
+import { VieNeuTtsAdapter } from "./providers/vieneu.ts";
 import { msg, type Msg } from "@ys/core";
 import type { ProviderAdapter } from "./types.ts";
 
@@ -65,7 +66,11 @@ export function createProvidersFromEnv(
         skipped.push(msg("gw.skip.comfyFile", { id: spec.id, file: spec.file }));
         continue;
       }
-      providers.push(new ComfyUiAdapter(spec, JSON.parse(readFileSync(file, "utf8")), env.COMFYUI_URL));
+      try {
+        providers.push(new ComfyUiAdapter(spec, JSON.parse(readFileSync(file, "utf8")), env.COMFYUI_URL));
+      } catch {
+        skipped.push(msg("gw.text", { text: `ComfyUI workflow ${spec.id} requires valid JSON and a service URL.` }));
+      }
     }
   } else {
     skipped.push(msg("gw.skip.comfy"));
@@ -181,6 +186,14 @@ export function createProvidersFromEnv(
     );
   } else {
     skipped.push(msg("gw.skip.noKey", { scope: "elevenlabs:*", key: "ELEVENLABS_API_KEY" }));
+  }
+
+  if (env.YS_VIENEU_URL) {
+    try {
+      providers.push(new VieNeuTtsAdapter(env.YS_VIENEU_URL, env.YS_VIENEU_REVISION ?? "v3-turbo", env.YS_VIENEU_API_KEY));
+    } catch {
+      skipped.push(msg("gw.text", { text: "VieNeu-TTS requires a numeric loopback URL." }));
+    }
   }
 
   // --- Yerel konuşmadan metin (whisper.cpp): ücretsiz, yönlendirici kuruluysa Scribe'dan önce seçer ---

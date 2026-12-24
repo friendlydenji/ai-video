@@ -859,3 +859,11 @@ Sabit aylık en düşük senaryo: **~$0–25** (Claude Max mevcut, ElevenLabs ge
 - YouTube çok dilli ses / otomatik dublaj: [TechCrunch](https://techcrunch.com/2025/09/10/youtubes-multi-language-audio-feature-for-dubbing-videos-rolls-out-to-all-creators/), [Metricool](https://metricool.com/youtube-multi-language-audio/), [BeMultilingual](https://www.bemultilingual.ca/blog/youtube-dubbing-updates), [ARY News](https://arynews.tv/youtube-expands-auto-dubbing-to-27-languages-with-expressive-speech)
 - ElevenLabs dublaj karşılaştırmaları: [Dupple](https://dupple.com/learn/best-ai-dubbing-tools), [Perso.ai](https://perso.ai/blog/ai-dubbing-tools-comparison-2026)
 - YouTube Data API kota/audit: [Google](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits?authuser=6), [Phyllo](https://www.getphyllo.com/post/is-the-youtube-api-free-in-2026-quota-limits-costs-when-to-pay)
+
+### Knowledge Content Factory
+
+Studio'nun Production sayfası kanalı, kaynak sürümlerini, bölüm ayarlarını ve kuyruğu yönetir. İçe aktarılan kanıtlar mevcut bölüm araştırma defterine kaynak kimliği, sürüm, konum ve kullanım hakkıyla bağlanır. Script, concept, storyboard, preview ve delivery onayları kendi aşamalarına aittir.
+
+`ProductionProfile` seçim sırası sahne, bölüm aşaması, kanal aşaması, kanal varsayılanı ve yerel model varsayılanıdır. Ollama ve VieNeu HTTP üzerinden loopback'e bağlanır. ComfyUI'nin Production yolu loopback iş akışını kullanır. Anthropic ve mevcut ücretli medya sağlayıcıları aynı kanal harcama defterinden rezervasyon alır. Rezervasyonlar karşılaştırmalı atomik yazmayla tutulur, belirsiz işler uzlaştırma bekler.
+
+Uzun bölüm ve bağımsız dikey taslaklar aynı bölüm deposu ve Remotion hattını kullanır. Her dikey taslağın senaryosu ve onayı ayrıdır. Ortak referanslar ve çizimler depoda tekrar kullanılır. Onaylı render, altyazı, kapak, kaynaklar, maliyet ve dosya özetleri yerel teslim klasörüne yazılır.

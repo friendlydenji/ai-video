@@ -38,6 +38,10 @@ async function saveResearch(store: AssetStore, id: string, book: ResearchBook): 
   await putJson(store, researchKey(id), book);
 }
 
+export async function initializeResearch(store: AssetStore, id: string, sources: ResearchBook["sources"]): Promise<void> {
+  if (sources.length) await saveResearch(store, id, { ...emptyResearch(), revision: 1, updatedAt: new Date().toISOString(), sources });
+}
+
 export async function mutateResearch(opts: { id: string; store: AssetStore; load: () => Promise<EpisodeState>; expectedRevision: number; mutation: unknown }): Promise<void> {
   const parsed = ResearchMutation.safeParse(opts.mutation);
   if (!parsed.success) throw new LocalizedError(msg("err.research.invalid"));
@@ -110,7 +114,7 @@ export async function researchCredits(store: AssetStore, state: EpisodeState): P
   if (!summary) return [];
   const view = await readResearchExport(store, state);
   const used = new Set(view.claims.filter((c) => c.status === "supported").flatMap((c) => c.links.filter((l) => l.relation === "supports").map((l) => l.sourceId)));
-  const lines = view.sources.filter((s) => used.has(s.id)).map((s) => `${s.title}${s.publisher ? ` — ${s.publisher}` : ""}${s.date ? ` (${s.date})` : ""} — ${s.url}`);
+  const lines = view.sources.filter((s) => used.has(s.id)).map((s) => `${s.title}${s.publisher ? ` — ${s.publisher}` : ""}${s.date ? ` (${s.date})` : ""}${s.provenance && s.locator ? ` — ${s.locator}` : ""}${s.url ? ` — ${s.url}` : ""}`);
   return lines.length ? [state.input.lang.startsWith("tr") ? "Anlatım kaynakları:" : "Narration sources:", ...lines] : [];
 }
 

@@ -83,6 +83,7 @@ export function supports(adapter: ProviderAdapter, req: GenerationRequest): bool
     if (limits.maxDurationSec !== undefined && req.durationSec > limits.maxDurationSec) return false;
   }
   if (req.aspectRatio && limits.aspectRatios && !limits.aspectRatios.includes(req.aspectRatio)) return false;
+  if (req.language && limits.languages && !limits.languages.includes(req.language.toLowerCase().split("-")[0]!)) return false;
   if (limits.requiresVoiceId && !req.voiceId) return false;
   return true;
 }

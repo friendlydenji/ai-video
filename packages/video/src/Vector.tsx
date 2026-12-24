@@ -4249,6 +4249,7 @@ function ShotStage({
   // Sinematografi (lens.ts): kamera yaklaştıkça netlik özneye çekilir, önü ve arkası derinliğine göre bulanıklaşır;
   // kamera hafifçe nefes alır. Bulanıklık ekran px'i, kameranın içindeki öğeye ölçeğe bölünerek yazılır.
   const flat = craft?.material === "poster";
+  const portrait = visual.portraitLayout === true && height > width;
   const dof = flat ? undefined : depthOfField({ spec, safe, placed, cam, bg, subject, macro, crowd }, k, p);
   const local = (px: number) => px / lensScale(cam, k);
   const bgBlur = dof ? local(dof.bg) : 0;
@@ -4403,13 +4404,31 @@ function ShotStage({
       )}
       {/* Yazılar kamera hareketinin dışında: zoom onları altyazı bölgesine itmesin. */}
       <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H }}>
-        {(w3 ? texts.map(w3.text) : texts).map((placed, i) => (
+        {(w3 ? texts.map(w3.text) : texts).filter((placed) => !portrait || !placed.card).map((placed, i) => (
           <Text key={i} placed={placed} p={p} t={t} seed={`${visual.shotId}-t${i}`} accent={accent} dur={dur} craft={craft} paperColor={c0} inkColor={c1} typography={typography} />
         ))}
       </div>
     </AbsoluteFill>
   );
 
+  if (portrait) {
+    const content = placed.filter((layer) => layer.width && layer.height);
+    const left = Math.min(W * 0.32, ...content.map((layer) => layer.x - layer.width / 2));
+    const right = Math.max(W * 0.68, ...content.map((layer) => layer.x + layer.width / 2));
+    const scale = Math.max(fit, Math.min(height / H, width / (right - left + 80)));
+    const cards = texts.filter((entry) => entry.card).slice(0, 2);
+    return <AbsoluteFill style={{ overflow: "hidden", background: `radial-gradient(ellipse at center, ${c1}, ${c0})` }}>
+      <div style={{ position: "absolute", width: W, height: H, left: width / 2 - (left + right) * scale / 2,
+        top: (height - H * scale) / 2, transform: `scale(${scale})`, transformOrigin: "0 0",
+        maskImage: "linear-gradient(transparent, black 15%, black 86%, transparent)" }}>{stage}</div>
+      {!!cards.length && <div style={{ position: "absolute", left: "9%", right: "9%", top: "10%",
+        fontFamily: FONT, color: "#fff", textShadow: "0 1px 8px #000", lineHeight: 1.1 }}>
+        {cards.map((entry, index) => <div key={index} style={{ fontWeight: index === 0 ? 700 : 500,
+          fontSize: width * (index === 0 ? 0.09 : 0.055), marginTop: index ? width * 0.035 : 0,
+          color: index === 0 ? readable(accent) ?? "#fff" : "#fff", overflowWrap: "break-word" }}>{entry.text.text}</div>)}
+      </div>}
+    </AbsoluteFill>;
+  }
   if (width === W && height === H) return stage;
   // Başka en-boy oranı (9:16 Shorts): sahne 1920×1080 tuvalde çizilir ve kırpılmadan ortaya sığdırılır; boşluğu aynı
   // arka planın bulanık, büyütülmüş kopyası doldurur. Yerleşim, yazı ve harita koordinatları değişmez.

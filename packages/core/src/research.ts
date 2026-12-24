@@ -13,7 +13,13 @@ export const ResearchSourceInput = z.object({
   publisher: z.string().trim().max(200).default(""), date: z.string().trim().max(80).default(""),
   excerpt: z.string().trim().max(3000).default(""), locator: z.string().trim().max(300).default(""),
 });
-export const ResearchSource = ResearchSourceInput.extend({ id, recordedAt: z.string(), origin: z.literal("editor") });
+export const ResearchSource = ResearchSourceInput.extend({
+  id, url: z.union([EvidenceUrl, z.literal("")]), recordedAt: z.string(), origin: z.literal("editor"),
+  provenance: z.object({
+    sourceId: z.string(), revision: z.string().regex(/^[a-f0-9]{64}$/), rights: z.string(),
+    section: z.number().int().nonnegative(), start: z.number().int().nonnegative(), end: z.number().int().positive(),
+  }).optional(),
+}).refine((source) => source.url || source.provenance, "Evidence needs a source URL or imported provenance.");
 export type ResearchSource = z.infer<typeof ResearchSource>;
 export const ClaimLink = z.object({ sourceId: id, relation: EvidenceRelation });
 export const ResearchClaimInput = z.object({

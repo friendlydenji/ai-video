@@ -23,3 +23,4 @@ export * from "./continuity.ts";
 export * from "./texture.ts";
 export * from "./likeness.ts";
 export * from "./messages/index.ts";
+export * from "./production.ts";

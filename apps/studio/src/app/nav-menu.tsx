@@ -35,6 +35,7 @@ export function NavMenu() {
       <Link href={NEW_EPISODE} className={`btn-primary px-3 py-1.5 ${path === NEW_EPISODE ? "ring-2 ring-accent/40" : ""}`}>
         <Plus size={15} /> {t("nav.new")}
       </Link>
+      <Link href="/production" aria-current={isActive("/production", path) ? "page" : undefined} className="btn-ghost">Production</Link>
       {ITEMS.map((item) => {
         const on = isActive(item.href, path);
         return (

@@ -20,3 +20,8 @@ export * from "./youtube.ts";
 export * from "./youtube-shorts.ts";
 export * from "./motion.ts";
 export * from "./dev-tools.ts";
+export * from "./production-episodes.ts";
+export * from "./production-library.ts";
+export * from "./production-queue.ts";
+export * from "./production-delivery.ts";
+export * from "./production-audio.ts";

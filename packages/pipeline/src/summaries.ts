@@ -9,6 +9,7 @@ export interface EpisodeSummary {
   version: 1;
   revision: string;
   id: string;
+  productionChannelId?: string;
   createdAt: string;
   input: EpisodeState["input"];
   title?: string;
@@ -46,6 +47,7 @@ export function summarizeEpisode(state: EpisodeState): EpisodeSummary {
       budgetUsd: i.budgetUsd, width: i.width, height: i.height, fps: i.fps, motionMode: i.motionMode,
       series: trim(i.series, 80), stylePack: trim(i.stylePack, 160), customStyleId: trim(i.customStyleId, 160),
       lineStyle: i.lineStyle, voiceId: trim(i.voiceId, 300) },
+    productionChannelId: i.production?.channelId,
     title: trim(state.story?.title, 300), style: state.style ? { pack: trim(state.style.pack, 160) } : undefined,
     done: Object.fromEntries(Object.entries(state.done).filter(([k]) => STAGES.includes(k as Stage))) as EpisodeState["done"],
     heartbeatAt: state.heartbeatAt ?? (status.stage ? state.stats?.[status.stage]?.startedAt : undefined), status, progress,

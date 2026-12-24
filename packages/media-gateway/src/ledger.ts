@@ -13,6 +13,9 @@ export interface CostEntry {
   providerId: string;
   capability: Capability;
   estimateMicros: Micros;
+  actualMicros?: Micros;
+  inputTokens?: number;
+  outputTokens?: number;
   cacheHit: boolean;
   requestHash: string;
   /** Çağrının gerçek süresi (istekten dosyalar depoya yazılana kadar). */

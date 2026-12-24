@@ -1,10 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
-import { errorText, formatUsd, LocalizedError, msg, type Micros, type Msg, type WordTiming } from "@ys/core";
+import { errorText, formatUsd, LocalizedError, msg, productionRoute, type Micros, type Msg, type WordTiming } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import type { CostLedger } from "./ledger.ts";
-import { billing } from "./pricing.ts";
+import { billing, supports } from "./pricing.ts";
 import { HealthTracker, rankProviders, type RankedProvider, type RoutePolicy } from "./router.ts";
 import { ContentRejectedError, SubmittedJobError, type GenerationRequest, type ProviderAdapter, type Quota } from "./types.ts";
+
+import { ProductionSpending, type SpendScope } from "./spending.ts";
 
 export class NoProviderError extends LocalizedError {}
 export class BudgetExceededError extends LocalizedError {}
@@ -49,6 +51,7 @@ export interface RunOptions {
   /** Maliyet kaydında çağrının ait olduğu çekim/sahne/varlık. */
   refId?: string;
   signal?: AbortSignal;
+  production?: SpendScope & { sceneId?: string };
 }
 
 export interface GatewayOptions {
@@ -170,7 +173,63 @@ export class MediaGateway {
     return rankProviders(this.opts.providers, req, policy, this.health);
   }
 
+  private productionAdapter(req: GenerationRequest, scope: NonNullable<RunOptions["production"]>): ProviderAdapter {
+    const route = productionRoute(scope.profile, scope.stage, req.capability, scope.sceneId);
+    const adapter = this.opts.providers.find((entry) => entry.id === route?.model);
+    if (!route || !adapter || adapter.local !== (route.mode === "local") || (adapter.local && adapter.productionLoopback === false) || !supports(adapter, req)) {
+      throw new Error(`No compatible ${route?.mode ?? "configured"} provider for ${scope.stage}/${req.capability} (${route?.model ?? "unset"}).`);
+    }
+    return adapter;
+  }
+
+  private async generateProduction(req: GenerationRequest, run: RunOptions, scope: NonNullable<RunOptions["production"]>): Promise<GeneratedAsset> {
+    const adapter = this.productionAdapter(req, scope);
+    const { store, ledger } = this.opts;
+    const requestHash = createHash("sha256").update(JSON.stringify([
+      scope.profile.channelId, adapter.id, adapter.revision ?? adapter.id, hashRequest(req),
+    ])).digest("hex");
+    const manifestKey = `cache/production/${requestHash}.json`;
+    const jobId = createHash("sha256").update(JSON.stringify([scope.episodeId, scope.stage, run.refId, requestHash])).digest("hex");
+    const cached = !run.noCache && await getJson<CacheEntry>(store, manifestKey);
+    if (cached) return { ...cached, requestHash, cacheHit: true, costMicros: 0 };
+
+    run.signal?.throwIfAborted();
+    const spend = new ProductionSpending(store);
+    const price = billing(adapter.price, req);
+    if (!adapter.local) await spend.reserve(scope, jobId, adapter.id, price.micros);
+    const startedAt = Date.now();
+    try {
+      const result = await adapter.generate(req, {
+        fetch: adapter.local ? (input, init) => this.fetchFn(input, { ...init, redirect: "error" }) : this.fetchFn,
+        signal: run.signal,
+        onSubmitted: adapter.local ? undefined : (providerJobId) => spend.submitted(scope, jobId, providerJobId),
+      });
+      if (!result.files.length) throw new Error("Provider returned no media.");
+      const generationDir = `assets/${requestHash}/${providerSlug(adapter.id)}-${randomBytes(4).toString("hex")}`;
+      const files: StoredFile[] = [];
+      for (const [i, file] of result.files.entries()) {
+        const key = `${generationDir}/${i}.${EXTENSIONS[file.mimeType] ?? "bin"}`;
+        files.push({ key, uri: await store.put(key, file.bytes, file.mimeType), mimeType: file.mimeType });
+      }
+      const entry: CacheEntry = { providerId: adapter.id, files, words: result.words };
+      await putJson(store, manifestKey, entry);
+      const actual = result.actualMicros;
+      await ledger.record({
+        at: new Date().toISOString(), episodeId: scope.episodeId, stage: scope.stage, refId: run.refId,
+        providerId: adapter.id, capability: req.capability, estimateMicros: price.micros, actualMicros: actual,
+        cacheHit: false, requestHash, durationMs: Date.now() - startedAt, units: price.units, unitLabel: price.unitLabel,
+      });
+      if (!adapter.local) await spend.finish(scope, jobId, actual === undefined ? "estimated" : "settled", actual, result.jobId);
+      return { ...entry, requestHash, costMicros: actual ?? price.micros, cacheHit: false };
+    } catch (error) {
+      if (adapter.local) throw error;
+      await spend.finish(scope, jobId, "uncertain", undefined, error instanceof SubmittedJobError ? error.jobId : undefined);
+      throw new Error(`Paid job ${jobId} needs reconciliation after an interrupted or unsuccessful provider response.`);
+    }
+  }
+
   async generate(req: GenerationRequest, run: RunOptions): Promise<GeneratedAsset> {
+    if (run.production) return this.generateProduction(req, run, run.production);
     const requestHash = hashRequest(req);
     const manifestKey = `cache/${requestHash}.json`;
     const { store, ledger } = this.opts;

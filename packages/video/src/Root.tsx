@@ -38,7 +38,7 @@ export function Root() {
         component={Episode}
         defaultProps={{ timeline: PLACEHOLDER } satisfies EpisodeProps}
         // Süre ve çözünürlük timeline'dan gelir.
-        calculateMetadata={({ props }) => ({
+        calculateMetadata={({ props }: { props: EpisodeProps }) => ({
           durationInFrames: props.timeline.durationInFrames,
           fps: props.timeline.fps,
           width: props.timeline.width,
@@ -54,7 +54,7 @@ export function Root() {
         component={EpisodeAudio}
         defaultProps={{ timeline: PLACEHOLDER } satisfies EpisodeProps}
         // Bölümle aynı süre ve kare hızı: ses izi görüntü parçalarıyla hizalı.
-        calculateMetadata={({ props }) => ({
+        calculateMetadata={({ props }: { props: EpisodeProps }) => ({
           durationInFrames: props.timeline.durationInFrames,
           fps: props.timeline.fps,
           width: props.timeline.width,
@@ -70,7 +70,7 @@ export function Root() {
         component={Thumbnail}
         defaultProps={{ timeline: PLACEHOLDER, shotId: "", side: "left", title: "" } satisfies ThumbnailProps}
         // Süre seçilen çekimin süresi: kare çekimin içinden alınır (yazı ve kamera animasyonları o ana göre).
-        calculateMetadata={({ props }) => ({
+        calculateMetadata={({ props }: { props: ThumbnailProps }) => ({
           durationInFrames: props.timeline.visuals.find((v) => v.shotId === props.shotId)?.durationInFrames ?? 1,
           fps: props.timeline.fps,
           width: THUMB.width,

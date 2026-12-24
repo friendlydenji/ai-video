@@ -41,6 +41,7 @@ export interface AgentResult<T> {
 }
 
 export interface AgentDeps {
+  production?: <T>(call: AgentCall<T>) => Promise<AgentResult<T>>;
   queryFn?: QueryFn;
   log?: (message: string) => void;
   /** Kullanıcının ajan başına model seçimi (Stüdyo → Modeller); ajanın varsayılanını ezer. */
@@ -165,6 +166,7 @@ const RETRY_DELAYS_MS = [2000, 5000];
  * Alt süreç çökerse (sonuç mesajı gelmeden) iki kez daha denenir; modelin kendi hataları (tur sınırı, şema) denenmez.
  */
 export async function runStructured<T>(call: AgentCall<T>, deps: AgentDeps = {}): Promise<AgentResult<T>> {
+  if (deps.production) return deps.production(call);
   // Düşen denemelerin harcadığı para kaybolmasın: başarılı sonuca (ya da son hataya) eklenir.
   let failedCost = 0;
   for (let attempt = 0; ; attempt++) {

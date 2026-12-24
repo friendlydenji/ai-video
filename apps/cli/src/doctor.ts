@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { fontAsset, formatText, msg, trText, TYPOGRAPHY_PAIRS, type Msg } from "@ys/core";
+import { loopbackServiceUrl, fontAsset, formatText, msg, trText, TYPOGRAPHY_PAIRS, type Msg } from "@ys/core";
 
 const run = promisify(execFile);
 const videoRequire = createRequire(new URL("../../../packages/video/package.json", import.meta.url));
@@ -77,6 +77,25 @@ export async function inspectEnvironment(options: DoctorOptions = {}, env: Reado
       if (!response.ok) throw new Error("not ready");
       add("comfyui", false, "ok", msg("doctor.localReachable"));
     } catch { add("comfyui", false, "warn", msg("doctor.localUnavailable")); }
+  }
+  if (options.checkLocal) {
+    for (const [id, base, path] of [
+      ["ollama", env.YS_OLLAMA_URL, "/api/version"],
+      ["vieneu", env.YS_VIENEU_URL, "/health"],
+    ] as const) {
+      if (!base) {
+        add(id, false, "skipped", msg("doctor.localSkipped"));
+        continue;
+      }
+      try {
+        const response = await fetch(`${loopbackServiceUrl(base)}${path}`, { redirect: "error", signal: AbortSignal.timeout(2500) });
+        await response.body?.cancel();
+        if (!response.ok) throw new Error("Not ready.");
+        add(id, false, "ok", msg("doctor.localReachable"));
+      } catch {
+        add(id, false, "warn", msg("doctor.localUnavailable"));
+      }
+    }
   }
   return { version: 1, ok: !checks.some(c => c.required && c.status === "fail"), checks };
 }
