@@ -1,4 +1,5 @@
 import { loadResearch, mutateResearch, readResearchExport, researchView } from "@ys/pipeline/light";
+import { getJson } from "@ys/storage";
 import { msg } from "@ys/core/messages";
 import { apiError, errorResponse } from "../../../../../lib/api";
 import { repo, store } from "../../../../../lib/server";
@@ -15,7 +16,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       if (!summary || !summary.reportKey.startsWith(prefix) || !/^[a-z0-9-]+\.json$/.test(summary.reportKey.slice(prefix.length))) return apiError(req, msg("api.notFound"), 404);
       return Response.json(await readResearchExport(store(), state), { headers: { "content-disposition": `attachment; filename="${id}.research.json"`, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
     }
-    return Response.json(researchView(await loadResearch(store(), id), state), { headers: { "cache-control": "no-store" } });
+    const chapters = state.input.production
+      ? await getJson(store(), `episodes/${id}/research/chapter-summaries.json`)
+      : undefined;
+    return Response.json({ ...researchView(await loadResearch(store(), id), state), chapters }, { headers: { "cache-control": "no-store" } });
   } catch (error) { return errorResponse(req, error); }
 }
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {

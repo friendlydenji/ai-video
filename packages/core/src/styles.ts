@@ -36,6 +36,8 @@ export interface StylePack {
 
 const NO_TEXT = ["text, letters, captions or watermarks in the image", "borders, frames, panels or page edges"];
 
+export const CINEMATIC_PHOTO = "cinematic-photography";
+
 export const STYLE_PACKS: readonly StylePack[] = [
   {
     id: "flat-explainer",
@@ -50,6 +52,20 @@ export const STYLE_PACKS: readonly StylePack[] = [
     lineStyle: "flat",
     texture: "none",
     designNotes: "Build everything from simple geometric primitives (circles, rounded rectangles). Big readable shapes, one darker tone for shadows, small round highlights. Characters slightly stylised with simple, friendly faces.",
+  },
+  {
+    id: CINEMATIC_PHOTO,
+    name: { tr: "Sinematik fotoğraf", en: "Cinematic photography" },
+    suits: "photographic documentaries, everyday human behaviour, film stills and observational portraits",
+    artStyle: "cinematic documentary photography",
+    palette: ["#242522", "#695744", "#ba9172", "#c5baa3", "#e7dfd4"],
+    lighting: "motivated natural light, subtle shadows, neutral skin tones",
+    lensLanguage: "eye-level 35mm environmental frames, selective focus for intimate details",
+    promptPrefix: "cinematic documentary photograph, believable human anatomy, realistic skin and material textures, natural window or outdoor light, 35mm lens,",
+    negativeRules: [...NO_TEXT, "cartoon, line drawing or painted illustration", "plastic skin"],
+    lineStyle: "flat",
+    texture: "none",
+    designNotes: "Stage one observable action. Preserve clothing, faces, time of day and environmental detail between frames.",
   },
   {
     id: "warm-documentary",

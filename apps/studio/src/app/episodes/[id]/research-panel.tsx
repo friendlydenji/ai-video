@@ -5,7 +5,11 @@ import { useI18n } from "../../locale-provider";
 
 type Status = "unreviewed" | "stale" | "supported" | "disputed" | "needs-source" | "excluded";
 interface Claim extends ResearchClaim { fingerprint: string; status: Status; anchorCurrent: boolean; dependentShots: string[] }
-interface View { revision: number; sources: ResearchSource[]; claims: Claim[]; unresolved: number }
+interface ChapterReport {
+  overview: string;
+  books: { source: { id: string; revision: string }; chapters: { title: string; locator: string; summary: string }[] }[];
+}
+interface View { chapters?: ChapterReport; revision: number; sources: ResearchSource[]; claims: Claim[]; unresolved: number }
 const emptySource = { title: "", url: "", publisher: "", date: "", excerpt: "", locator: "" };
 const emptyClaim = { sceneId: "", quote: "", statement: "", kind: "fact" as ResearchClaim["kind"], links: [] as ResearchClaim["links"] };
 
@@ -45,6 +49,14 @@ export function ResearchPanel({ id, scenes, busy, onRewrite }: { id: string; sce
       {(loading || busy) && <p className="text-sm">{t("research.loading")}</p>}
       {view && <>
         <p className="text-sm">{t("research.count", { sources: view.sources.length, claims: view.claims.length, unresolved: view.unresolved })}</p>
+        {!!view.chapters?.books.length && <details className="rounded-lg border border-line p-3">
+          <summary>{t("research.chapters")}</summary>
+          <p className="my-2">{view.chapters.overview}</p>
+          {view.chapters.books.map(({ source, chapters }) => <section key={source.id + source.revision}>
+            <h4 className="font-medium">{view.sources.find(s => s.provenance?.revision === source.revision)?.title ?? source.id}</h4>
+            {chapters.map((chapter, i) => <details key={i}><summary>{chapter.title} · {chapter.locator}</summary><p>{chapter.summary}</p></details>)}
+          </section>)}
+        </details>}
         {onRewrite && view.sources.some((s) => s.excerpt) && <button type="button" className="btn-ghost" disabled={locked} onClick={() => void onRewrite()}>{t("research.rewrite")}</button>}
         <div className="grid min-w-0 gap-4 xl:grid-cols-2">
           <form className="min-w-0 space-y-2 rounded-lg border border-line p-3" onSubmit={async (e) => { e.preventDefault(); if (await save({ type: "put-source", source }, sourceRevision ?? view.revision)) { setSource(emptySource); setSourceRevision(undefined); } }}>

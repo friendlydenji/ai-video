@@ -97,16 +97,16 @@ export async function prepareProductionAgent<T>(
         (images.length > 0 && !details.capabilities.includes("vision"))) {
       throw new Error(`Ollama model ${model} lacks the requested local capability.`);
     }
-    const stylePicker = call.name === "style-picker";
-    const defaultContext = stylePicker ? 8192 : 16384;
+    const compact = ["style-picker", "book-passage", "book-synthesis"].includes(call.name);
+    const defaultContext = compact ? 8192 : 16384;
     const configuredContext = !env.YS_OLLAMA_CONTEXT_LENGTH?.trim() ? defaultContext
       : Number(env.YS_OLLAMA_CONTEXT_LENGTH);
     if (!Number.isInteger(configuredContext) || configuredContext < 4096 || configuredContext > 131072) {
       throw new Error("YS_OLLAMA_CONTEXT_LENGTH must be an integer from 4096 to 131072.");
     }
-    const contextLength = stylePicker ? Math.min(configuredContext, defaultContext) : configuredContext;
-    const options = { temperature: 0, num_ctx: contextLength, num_predict: Math.min(stylePicker ? 1024 : 8192, Math.floor(contextLength / 2)) };
-    const think = stylePicker && details.capabilities.includes("thinking") ? false : undefined;
+    const contextLength = compact ? Math.min(configuredContext, defaultContext) : configuredContext;
+    const options = { temperature: 0, num_ctx: contextLength, num_predict: Math.min(compact ? 1024 : 8192, Math.floor(contextLength / 2)) };
+    const think = compact && details.capabilities.includes("thinking") ? false : undefined;
     return {
       fingerprint: fingerprint(installed.digest, { options, think }), estimateMicros: 0,
       async execute() {

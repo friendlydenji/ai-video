@@ -259,6 +259,7 @@ export interface EpisodeError {
 }
 
 export interface EpisodeState {
+  productionSources?: { id: string; revision: string }[];
   productionShortCount?: number;
   productionShorts?: string[];
   productionStoryboardApproval?: string;

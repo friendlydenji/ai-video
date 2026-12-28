@@ -362,6 +362,10 @@ Mimari kararlar ve planlanan işler [proje planında](docs/PROJE_PLANI.md), sür
 
 Yerel Studio'da **Production** bölümünü açın. Dil, hedef kitle, isteğe bağlı karakter ve ses kimliğiyle kanal oluşturun. Kullanım izni olan PDF, EPUB, düz metin, Markdown veya HTTPS sayfalarını ekleyip bölüm için kaynak sürümlerini seçin. PDF ayıklama için `pdftotext` gerekir.
 
+Factory taslaklarında varsayılan Yerel AI'dır. **Cinematic photography** stilini seçerek kamera hareketli sabit görsellere geçebilirsiniz. Ücretli/karma AI seçimi aşama bazında sağlayıcı ayarlarını açar. Fotoğraf üretimi için Ollama ve ses sunucusuna ek olarak ComfyUI ve FLUX.2 ağırlıkları gerekir ([kurulum](packages/media-gateway/comfy-workflows/README.md)).
+
+PDF'nin metin sayfaları 12 MiB yükleme ve 2 MiB çıkarılan metin sınırları içinde tamamen okunur; EPUB okuma sırasını izler. Bölüm başlıkları bulunamazsa sayfalar gruplandırılır. Araştırma modeli bütün bölümleri parçalar halinde özetler ve birleştirir. Kaynak konumları ve bölüm özetleri Research panelinde görülebilir. Eski PDF'leri yeni kaynak sürümüyle tekrar içe aktarın. Taranmış PDF'lere önce OCR uygulanmalıdır.
+
 Üretim kuyruğunda taslakları başlatın veya sürdürün. Bölüm düzenleyicisinde senaryo, karakter referansı ve önizleme onaylarını verin. Görsel üretimden önce Production içinde sahne planını onaylayın. Uzun bölüm, kendi senaryosu ve onayları olan üç ila beş dikey taslak çıkarır.
 
 Ollama'yı `OLLAMA_NO_CLOUD=1` ile yerelde çalıştırın ve kurulu Qwen modellerinin kimliklerini seçin. FLUX ve Wan için ComfyUI, anlatım için VieNeu-TTS v3 Turbo sunucusu kullanılabilir. `pnpm ys doctor --check-local` ile yerel servis erişimini denetleyin.

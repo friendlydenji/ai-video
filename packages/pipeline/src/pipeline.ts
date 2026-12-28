@@ -1,8 +1,9 @@
 import { createProductionShorts } from "./production-shorts.ts";
+import { productionResearchContext } from "./book-research.ts";
 import { storyboardFingerprint } from "./production-episodes.ts";
 import { runProductionAgent } from "./production-agent.ts";
 import { existsSync } from "node:fs";
-import { collectWriterClaims, freezeResearch, loadResearch, researchContext, researchCredits } from "./research.ts";
+import { collectWriterClaims, freezeResearch, researchCredits } from "./research.ts";
 import { collectVoiceAudit, type VoiceMeasure } from "./voice-audit.ts";
 import { loadPronunciationBook, pronunciationLanguage, pronunciationRulesFingerprint, pronunciationTerms, pronunciationTermsFingerprint } from "./pronunciation-settings.ts";
 import { PronunciationEntry, pronunciationTermKey, type PronunciationBook } from "@ys/core";
@@ -71,6 +72,7 @@ import {
   STYLE_PACKS,
   styleFromPack,
   styleCraftOf,
+  CINEMATIC_PHOTO,
   stylePackOf,
   gatePasses,
   keepShotLayers,
@@ -737,7 +739,7 @@ export class EpisodePipeline {
 
   private brief(state: EpisodeState): EpisodeBrief {
     const { topic, lang, targetSec, styleHint } = state.input;
-    return { topic, lang, targetSec, styleHint };
+    return { topic, lang, targetSec, styleHint, photographic: state.style?.pack === CINEMATIC_PHOTO };
   }
 
   private async agent<T>(state: EpisodeState, stage: Stage, call: Promise<AgentResult<T>>): Promise<T> {
@@ -2898,24 +2900,25 @@ export class EpisodePipeline {
         this.log(msg("log.style.custom", { style: state.style.artStyle }));
         return;
       }
-      let pack = stylePackOf(choice);
+      const catalogue = motionModeOf(state.input) === "vector" ? STYLE_PACKS.filter((p) => p.id !== CINEMATIC_PHOTO) : STYLE_PACKS;
+      let pack = catalogue.find((p) => p.id === choice);
       // Serinin bölümleri aynı paketle çizilir: "auto" serinin önceki paketini kullanır, yeniden seçmez.
       const inherited = pack ? undefined : stylePackOf(seriesStylePack(await new EpisodeRepo(this.deps.store).list(), state));
       if (pack) this.log(msg("log.style.pack", { pack: packName(pack.id) }));
-      else if (inherited) {
+      else if (inherited && catalogue.includes(inherited)) {
         pack = inherited;
         this.log(msg("log.style.series", { series: String(seriesOf(state)), pack: packName(pack.id) }));
       } else {
         // "auto" (varsayılan): hazır paketlerden konuya uyanı ucuz bir ajan seçer.
-        const pick = await this.agent(state, "style", stylePicker(this.brief(state), STYLE_PACKS, this.agentDepsFor(state)));
-        pack = stylePackOf(pick.packId) ?? STYLE_PACKS[0]!;
+        const pick = await this.agent(state, "style", stylePicker(this.brief(state), catalogue, this.agentDepsFor(state)));
+        pack = catalogue.find((p) => p.id === pick.packId) ?? catalogue[0]!;
         this.log(msg("log.style.auto", { pack: packName(pack.id), reason: pick.reason }));
       }
       state.style = styleFromPack(pack);
     },
 
     story: async (state) => {
-      const research = researchContext(await loadResearch(this.deps.store, state.id));
+      const research = await productionResearchContext(this.deps.store, this.deps.ledger, state, this.currentSignal);
       state.story = await this.agent(state, "story", storyArchitect({ ...this.brief(state), ...(research ? { research } : {}) }, this.agentDepsFor(state)));
       this.log(msg("log.story.done", { title: state.story.title, beats: state.story.beats.length }));
     },
@@ -2923,7 +2926,7 @@ export class EpisodePipeline {
     script: async (state) => {
       if (!state.story) throw new LocalizedError(msg("err.missing", { what: "story" }));
       const book = await loadLessons(this.deps.store);
-      const research = researchContext(await loadResearch(this.deps.store, state.id));
+      const research = await productionResearchContext(this.deps.store, this.deps.ledger, state, this.currentSignal);
       const brief = { ...this.brief(state), lessons: topLessons(book, "script"), ...(research ? { research } : {}) };
       // Doktor düşerse (pahalı) senarist devamda yeniden çağrılmasın: taslak aynı girdilerle kaydedilir.
       const sig = createHash("sha256").update(JSON.stringify([brief, state.story])).digest("hex").slice(0, 16);
@@ -3203,17 +3206,33 @@ export class EpisodePipeline {
       const durations = Object.fromEntries(script.scenes.map((s) => [s.id, (voice[s.id]?.durationMs ?? 0) / 1000]));
       const motionMode = motionModeOf(state.input);
       if (motionMode === "vector") return this.vectorShots(state, durations);
-      state.shotPlan = await this.agent(
-        state,
-        "shots",
-        director(
-          script,
-          style,
-          durations,
-          { aiClipRatio: state.input.aiClipRatio, motionMode, cast: state.cast },
-          this.agentDepsFor(state),
-        ),
-      );
+      if (state.input.production && motionMode === "still") {
+        const scenes: ShotPlanOut["scenes"] = [];
+        for (const scene of script.scenes) {
+          const planned = await this.agent(state, "shots", director(
+            { scenes: [scene] }, style, durations,
+            { aiClipRatio: 0, motionMode, cast: state.cast },
+            this.agentDepsFor(state, "shots", scene.id),
+          ));
+          if (planned.scenes.length !== 1 || planned.scenes[0]!.sceneId !== scene.id) {
+            throw new Error(`Shot plan did not match scene ${scene.id}.`);
+          }
+          scenes.push(planned.scenes[0]!);
+        }
+        state.shotPlan = { scenes };
+      } else {
+        state.shotPlan = await this.agent(
+          state,
+          "shots",
+          director(
+            script,
+            style,
+            durations,
+            { aiClipRatio: state.input.aiClipRatio, motionMode, cast: state.cast },
+            this.agentDepsFor(state),
+          ),
+        );
+      }
       state.shots = resolveShotTimes(
         state.shotPlan,
         script.scenes.map((s) => s.id),

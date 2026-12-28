@@ -8,8 +8,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { unzipSync } from "fflate";
+import { extractEpub, pdfChapters, type BookChapter } from "./production-book-import.ts";
 import { ProductionBudget, ProductionId, ProductionOverrides, ProductionProfile, type ResearchSource } from "@ys/core";
+import { CINEMATIC_PHOTO, stylePackOf } from "@ys/core/styles";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 
 export const sourceLimit = 12 * 1024 * 1024;
@@ -35,9 +36,13 @@ export const EpisodeProductionOptions = z.object({
   sources: z.array(z.object({ id: ProductionId, revision: z.string().regex(/^[a-f0-9]{64}$/) })).max(12).default([]),
   overrides: ProductionOverrides.optional(),
   allowPaidDataSharing: z.boolean().default(false),
-  localOnly: z.boolean().default(false),
+  localOnly: z.boolean().default(true),
   render3d: z.boolean().default(false),
-}).strict();
+  motionMode: z.enum(["vector", "still"]).default("vector"),
+  stylePack: z.string().refine((id) => Boolean(stylePackOf(id)), "Unknown style pack.").optional(),
+}).strict().refine((o) => o.stylePack !== CINEMATIC_PHOTO || o.motionMode === "still",
+  "Choose still images for cinematic photography.").refine((o) => !o.render3d || o.motionMode === "vector",
+  "3D rendering requires vector mode.");
 export type ProductionChannel = z.infer<typeof Channel>;
 
 export async function createProductionChannel(store: AssetStore, input: unknown): Promise<ProductionChannel> {
@@ -66,9 +71,9 @@ export const SourceImport = z.object({
   approved: z.literal(true),
   url: z.string().max(2048).optional(),
 }).strict();
-const Section = z.object({ locator: z.string(), text: z.string() });
+const Section = z.object({ locator: z.string(), text: z.string(), title: z.string().optional() });
 const Source = SourceImport.omit({ id: true, approved: true }).extend({
-  id: ProductionId, revision: z.string().regex(/^[a-f0-9]{64}$/), importedAt: z.string(), sections: z.array(Section),
+  id: ProductionId, revision: z.string().regex(/^[a-f0-9]{64}$/), importedAt: z.string(), extractionVersion: z.literal(2).optional(), sections: z.array(Section),
 });
 type Source = z.infer<typeof Source>;
 
@@ -134,7 +139,7 @@ async function extractSource(kind: Source["kind"], bytes: Uint8Array, webpage: b
     try {
       const path = join(dir, "input.pdf");
       await writeFile(path, bytes, { mode: 0o600 });
-      const { stdout } = await promisify(execFile)("pdftotext", ["-f", "1", "-l", "300", "-enc", "UTF-8", path, "-"], {
+      const { stdout } = await promisify(execFile)("pdftotext", ["-enc", "UTF-8", path, "-"], {
         timeout: 20_000, maxBuffer: extractedLimit, windowsHide: true,
       });
       return stdout.split("\f").map((text, index) => ({ text, locator: `page ${index + 1}` }));
@@ -142,21 +147,7 @@ async function extractSource(kind: Source["kind"], bytes: Uint8Array, webpage: b
       await rm(dir, { recursive: true, force: true });
     }
   }
-  if (kind === "epub") {
-    let total = 0;
-    let files = 0;
-    const entries = unzipSync(bytes, { filter({ name, originalSize }) {
-      if (++files > 2000) throw new Error("Too many EPUB members.");
-      const selected = name === "mimetype" || /\.(xhtml|html?)$/i.test(name);
-      if (selected && ((total += originalSize) > extractedLimit || (name === "mimetype" && originalSize > 50))) {
-        throw new Error("EPUB text exceeds the extraction limit.");
-      }
-      return selected;
-    } });
-    if (!entries.mimetype || decode(entries.mimetype).trim() !== "application/epub+zip") throw new Error("Invalid EPUB container.");
-    return Object.entries(entries).filter(([name]) => name !== "mimetype")
-      .map(([name, content]) => ({ text: textOfMarkup(decode(content)), locator: name.slice(0, 200) }));
-  }
+  if (kind === "epub") return extractEpub(bytes, extractedLimit);
   return [{ text: webpage ? textOfMarkup(decode(bytes)) : decode(bytes), locator: kind === "url" ? "web text" : "text" }];
 }
 
@@ -173,8 +164,9 @@ export async function importProductionSource(store: AssetStore, channel: string,
     .filter(({ text }) => text.trim());
   if (!sections.length || sections.some(({ text }) => text.includes("\0")) ||
       sections.reduce((sum, { text }) => sum + Buffer.byteLength(text), 0) > extractedLimit) throw new Error("No valid text within the extraction limit.");
-  const revision = createHash("sha256").update(JSON.stringify(input)).update(bytes).digest("hex");
-  const metadata = { ...input, url: url?.href, id, revision, importedAt: new Date().toISOString() };
+  const book = input.kind === "epub" || input.kind === "pdf";
+  const revision = createHash("sha256").update(book ? "book-extraction-v2:" : "").update(JSON.stringify(input)).update(bytes).digest("hex");
+  const metadata = { ...input, ...(book ? { extractionVersion: 2 as const } : {}), url: url?.href, id, revision, importedAt: new Date().toISOString() };
   const path = sourcePath(channel, id, revision);
   const previous = await getJson<Source>(store, path);
   if (previous) {
@@ -183,6 +175,21 @@ export async function importProductionSource(store: AssetStore, channel: string,
   }
   await putJson(store, path, { ...metadata, sections });
   return metadata;
+}
+
+export async function loadBookChapters(
+  store: AssetStore, channel: string, reference: { id: string; revision: string },
+): Promise<BookChapter[]> {
+  const revision = Source.shape.revision.parse(reference.revision);
+  const doc = Source.parse(await getJson(store, sourcePath(channel, reference.id, revision)));
+  if (doc.kind === "pdf") {
+    if (!doc.extractionVersion && doc.sections.some((s) => s.locator === "page 300")) {
+      throw new Error("Re-import this PDF and select its new revision to read beyond the old 300-page limit.");
+    }
+    return pdfChapters(doc.sections);
+  }
+  if (doc.kind !== "epub") return [];
+  return doc.sections.map((s) => ({ ...s, title: s.title ?? s.locator }));
 }
 
 export async function listProductionSources(store: AssetStore, channel: string) {

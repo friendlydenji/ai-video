@@ -38,7 +38,8 @@ export async function GET(req: Request) {
         });
       }
       return Response.json({
-        animationTargets: state.input.production.animationTargets,
+        motionMode: state.input.motionMode,
+        animationTargets: state.input.motionMode === "still" ? undefined : state.input.production.animationTargets,
         animationSeconds: (state.shots ?? []).reduce<Record<string, number>>((seconds, shot) => {
           const engine = shot.productionEngine ?? "2d";
           seconds[engine] = (seconds[engine] ?? 0) + (shot.endMs - shot.startMs) / 1000;

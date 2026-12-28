@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { zipSync } from "fflate";
+import { CINEMATIC_PHOTO, productionRoute, stylePackOf } from "@ys/core";
 import { FsAssetStore, putJson } from "@ys/storage";
 import { EpisodeRepo } from "../src/actions.ts";
 import { approveProductionStoryboard, createProductionEpisode, editProductionScene, storyboardFingerprint } from "../src/production-episodes.ts";
@@ -61,7 +62,7 @@ it("keeps explicitly local creation free of paid routes, including existing draf
   await expect(createProductionEpisode(store, paidChannel.id, { topic: "New local draft", localOnly: true })).rejects.toThrow("Local AI creation");
   await expect(createProductionEpisode(store, channel.id, { topic: "Overrides", localOnly: true, overrides: { stages: { script: { llm: route } } } })).rejects.toThrow("Local AI creation");
   await expect(createProductionEpisode(store, channel.id, { topic: "Consent", localOnly: true, allowPaidDataSharing: true })).rejects.toThrow("Local AI creation");
-  await createProductionEpisode(store, channel.id, { topic: "Paid existing", overrides: { stages: { script: { llm: route } } } });
+  await createProductionEpisode(store, channel.id, { topic: "Paid existing", localOnly: false, overrides: { stages: { script: { llm: route } } } });
   await expect(createProductionEpisode(store, channel.id, { topic: "Paid existing", localOnly: true })).rejects.toThrow("Local AI creation");
 });
 
@@ -110,4 +111,21 @@ it("recovers queued work after a dead process and pauses before additional stage
   } });
   expect(work).toEqual([a.id]);
   expect((await readProductionQueue(store)).map(({ status }) => status)).toEqual(["waiting", "paused"]);
+});
+
+it("routes photographic book episodes to local image models unless a paid image route is chosen", async () => {
+  const { store, channel } = await setup();
+  const photo = { topic: "Building habits", stylePack: CINEMATIC_PHOTO, motionMode: "still" };
+  const episode = await createProductionEpisode(store, channel.id, photo);
+  expect(episode.input).toMatchObject({ stylePack: CINEMATIC_PHOTO, motionMode: "still", aiClipRatio: 0 });
+  expect(stylePackOf(CINEMATIC_PHOTO)?.negativeRules.join(" ")).not.toMatch(/photorealis/i);
+  expect(productionRoute(episode.input.production!, "concept", "t2i")).toEqual({ mode: "local", model: "comfy:flux2-dev-t2i" });
+  expect(productionRoute(episode.input.production!, "keyframes", "i2i_multiref")?.mode).toBe("local");
+  const route = { mode: "paid", model: "gemini:image" };
+  const paid = await createProductionEpisode(store, channel.id, { ...photo, topic: "Another topic", localOnly: false, allowPaidDataSharing: true,
+    overrides: { stages: { keyframes: { i2i_multiref: route } } } });
+  expect(productionRoute(paid.input.production!, "keyframes", "i2i_multiref")).toEqual(route);
+  await expect(createProductionEpisode(store, channel.id, { ...photo, motionMode: "vector" })).rejects.toThrow("still images");
+  await expect(createProductionEpisode(store, channel.id, { ...photo, render3d: true })).rejects.toThrow("3D rendering");
+  await expect(createProductionEpisode(store, channel.id, { topic: photo.topic })).rejects.toThrow("different settings");
 });

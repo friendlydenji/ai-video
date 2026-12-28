@@ -18,8 +18,9 @@ export default async function NewEpisodePage({ searchParams }: { searchParams: P
   const footage = params.kind === "footage";
   const youtube = params.kind === "youtube";
   const motion = params.kind === "motion";
-  const topic = !footage && !youtube && !motion;
-  const paid = params.ai === "paid" || (params.ai === undefined && !topic);
+  const book = params.kind === "book";
+  const topic = !footage && !youtube && !motion && !book;
+  const paid = params.ai === "paid" || (params.ai === undefined && !topic && !book);
   const paidTopic = paid && topic ? await paidTopicForm(initialSeries) : undefined;
   const href = (ai: "local" | "paid", kind?: string) => {
     const query = new URLSearchParams({ ai });
@@ -51,16 +52,17 @@ export default async function NewEpisodePage({ searchParams }: { searchParams: P
       {!paid ? <ProductionWorkspace localCreation initialChannelName={initialSeries} /> : <>
         <div className="grid gap-1">
           <p className="text-sm text-muted">{t("form.paidWarning")} <Link className="text-accent underline" href="/production">{t("form.advancedProduction")}</Link></p>
-          {!topic && <h2 className="text-xl font-semibold">{t(footage ? "footage.title" : youtube ? "youtube.title" : "film.title")}</h2>}
-          <p className="text-sm text-muted">{t(footage ? "footage.subtitle" : youtube ? "youtube.subtitle" : motion ? "film.subtitle" : "form.subtitle")}</p>
+          {!topic && !book && <h2 className="text-xl font-semibold">{t(footage ? "footage.title" : youtube ? "youtube.title" : "film.title")}</h2>}
+          {!book && <p className="text-sm text-muted">{t(footage ? "footage.subtitle" : youtube ? "youtube.subtitle" : motion ? "film.subtitle" : "form.subtitle")}</p>}
           <nav className="mt-2 flex flex-wrap gap-2">
             <Link href={href("paid")} className={tab(topic)} aria-current={topic ? "page" : undefined}>{t("footage.tab.topic")}</Link>
+            <Link href={href("paid", "book")} className={tab(book)} aria-current={book ? "page" : undefined}>{t("form.book")}</Link>
             <Link href={href("paid", "footage")} className={tab(footage)} aria-current={footage ? "page" : undefined}>{t("footage.tab.footage")}</Link>
             <Link href={href("paid", "youtube")} className={tab(youtube)} aria-current={youtube ? "page" : undefined}>{t("youtube.tab")}</Link>
             <Link href={href("paid", "motion")} className={tab(motion)} aria-current={motion ? "page" : undefined}>{t("film.tab")}</Link>
           </nav>
         </div>
-        {footage ? <FootageForm /> : youtube ? <YoutubeForm /> : motion ? <MotionForm /> : paidTopic}
+        {book ? <ProductionWorkspace paidCreation initialChannelName={initialSeries} /> : footage ? <FootageForm /> : youtube ? <YoutubeForm /> : motion ? <MotionForm /> : paidTopic}
       </>}
     </div>
   );

@@ -23,6 +23,7 @@ export interface ComfyWorkflowSpec {
   limits?: ProviderLimits;
   qualityPrior: number;
   fps?: number;
+  referenceConditioning?: { guider: string; vae: string };
 }
 
 type Graph = Record<string, { inputs: Record<string, unknown>; class_type: string }>;
@@ -83,6 +84,11 @@ export class ComfyUiAdapter implements ProviderAdapter {
   }
 
   async generate(req: GenerationRequest, ctx: GenerateContext): Promise<GenerationResult> {
+    const conditioning = this.spec.referenceConditioning;
+    const refCount = req.refs?.length ?? 0;
+    if (conditioning && (!refCount || refCount > (this.limits.maxRefs ?? Infinity))) {
+      throw new Error(`Workflow ${this.id} expects 1–${this.limits.maxRefs} reference images.`);
+    }
     const images: string[] = [];
     for (const r of req.refs ?? []) images.push(await this.upload(r.bytes, r.mimeType, ctx));
 
@@ -101,6 +107,26 @@ export class ComfyUiAdapter implements ProviderAdapter {
     images.forEach((name, i) => (vars[`image_${i + 1}`] = name));
 
     const graph = fillPlaceholders(structuredClone(this.workflow), vars);
+    if (conditioning) {
+      const guider = graph[conditioning.guider];
+      if (!guider || !graph[conditioning.vae] || !Array.isArray(guider.inputs.conditioning)) {
+        throw new Error(`Invalid reference conditioning in ${this.id}.`);
+      }
+      for (const [index, image] of images.entries()) {
+        const id = `reference_${index + 1}`;
+        graph[id] = { class_type: "LoadImage", inputs: { image } };
+        graph[`${id}_scale`] = { class_type: "ImageScaleToTotalPixels", inputs: {
+          image: [id, 0], upscale_method: "area", megapixels: 1, resolution_steps: 1,
+        } };
+        graph[`${id}_latent`] = { class_type: "VAEEncode", inputs: {
+          pixels: [`${id}_scale`, 0], vae: [conditioning.vae, 0],
+        } };
+        graph[`${id}_conditioning`] = { class_type: "ReferenceLatent", inputs: {
+          conditioning: guider.inputs.conditioning, latent: [`${id}_latent`, 0],
+        } };
+        guider.inputs.conditioning = [`${id}_conditioning`, 0];
+      }
+    }
     const { prompt_id } = await requestJson<{ prompt_id: string }>(ctx.fetch, `${this.baseUrl}/prompt`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

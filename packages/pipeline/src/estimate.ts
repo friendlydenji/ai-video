@@ -141,8 +141,8 @@ function estimateProductionEpisode(state: EpisodeState, profile: ProductionProfi
   const voiceMs = Object.values(state.voice ?? {}).reduce((total, voice) => total + voice.durationMs, 0);
   const videoSec = voiceMs ? voiceMs / 1000 : state.input.targetSec;
   const scenes = [undefined, ...new Set([...Object.keys(profile.overrides.scenes), ...(state.script?.scenes.map(({ id }) => id) ?? [])])];
-  const hasClips = mode !== "vector" || state.shots?.some((shot) => shot.kind === "ai_clip") || Object.values(state.productionSceneEngines ?? {}).includes("ai-video");
-  const media: ProductionCapability[] = hasClips ? ["t2i", "i2i_multiref"] : [];
+  const hasClips = mode === "mixed" || mode === "animated" || state.shots?.some((shot) => shot.kind === "ai_clip") || Object.values(state.productionSceneEngines ?? {}).includes("ai-video");
+  const media: ProductionCapability[] = mode === "still" || hasClips ? ["t2i", "i2i_multiref"] : [];
   const capabilities: Record<Stage, ProductionCapability[]> = {
     style: ["llm"], story: ["llm"], script: ["llm"], cast: ["llm"],
     concept: ["llm", "visual_qc", ...(mode === "vector" ? [] : media)],
@@ -152,6 +152,10 @@ function estimateProductionEpisode(state: EpisodeState, profile: ProductionProfi
   };
   const rows: EstimateRow[] = STAGES.map((stage) => {
     const routes = scenes.flatMap((scene) => capabilities[stage].map((capability) => productionRoute(profile, stage, capability, scene))).filter((route) => route !== undefined);
+    if (stage === "story" && (state.productionSources === undefined || state.productionSources.length)) {
+      const research = productionRoute(profile, "research", "llm");
+      if (research) routes.push(research);
+    }
     const models = [...new Set(routes.map(({ model }) => model))];
     const paid = routes.some(({ mode }) => mode === "paid");
     const durationMs = state.done[stage] ? state.stats?.[stage]?.durationMs : undefined;

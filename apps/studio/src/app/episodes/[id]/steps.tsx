@@ -16,6 +16,7 @@ import { stylePackOf } from "@ys/core/styles";
 import { Check, CheckSquare, ChevronLeft, ChevronRight, Clapperboard, Mic, Play, RefreshCw, Square, Undo2, Wand2, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { kindLabel } from "../../../lib/episode-kind";
 import type { MessageKey } from "../../../lib/i18n";
 import type { EpisodeResponse, QuotaView } from "../../../lib/types";
 import { VOICES } from "../../../lib/voices";
@@ -318,7 +319,7 @@ export function ConceptTab({ data, busy, act }: { data: EpisodeResponse; busy: b
         </div>
         <div>
           <div className="label">{t("concept.motion")}</div>
-          {state.input.production ? <p className="text-sm">{t("motion.productionVector")} · {t("form.advancedProduction")}</p> : <div className="grid gap-2 sm:grid-cols-2">
+          {state.input.production ? <p className="text-sm">{t(kindLabel(state.input))} · {t("form.advancedProduction")}</p> : <div className="grid gap-2 sm:grid-cols-2">
             {MODES.filter((m) => data.estimates[m]).map((m) => {
               const e = data.estimates[m];
               return (

@@ -4,7 +4,7 @@ import { formatText } from "@ys/core/messages";
 import type { EpisodeEstimate, LibraryCharacter, MotionMode, SeriesSummary } from "@ys/pipeline/light";
 import { Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { STYLE_AUTO, STYLE_CUSTOM, STYLE_PACKS, stylePackOf } from "@ys/core/styles";
+import { CINEMATIC_PHOTO, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACKS, stylePackOf } from "@ys/core/styles";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import type { MessageKey } from "../lib/i18n";
@@ -219,7 +219,7 @@ export function NewEpisodeForm({
                 key={m}
                 className={`cursor-pointer rounded-xl border p-3 transition ${mode === m ? "border-accent bg-accent/10" : "border-line bg-panel-2 hover:border-muted"}`}
               >
-                <input type="radio" id={`motionMode-${m}`} name="motionMode" value={m} checked={mode === m} onChange={() => setMode(m)} className="sr-only" />
+                <input type="radio" id={`motionMode-${m}`} name="motionMode" value={m} checked={mode === m} onChange={() => { setMode(m); if (m === "vector" && pack === CINEMATIC_PHOTO) setPack(STYLE_AUTO); }} className="sr-only" />
                 <span className="flex items-baseline justify-between gap-2 text-sm font-medium">
                   <span className={mode === m ? "text-accent" : ""}>{t(`motion.${m}`)}</span>
                   {estimates?.[m] && <span className="shrink-0 text-xs text-muted tabular-nums">{fmt.usd(estimates[m].totalUsd)}</span>}
@@ -232,7 +232,7 @@ export function NewEpisodeForm({
             <div>
               <label className="label" htmlFor="stylePack">{t("form.stylePack")}</label>
               <div className="flex items-center gap-2">
-                <select id="stylePack" name="stylePack" className="field" value={pack} onChange={(e) => setPack(e.target.value)}>
+                <select id="stylePack" name="stylePack" className="field" value={pack} onChange={(e) => { setPack(e.target.value); if (e.target.value === CINEMATIC_PHOTO && mode === "vector") setMode("still"); }}>
                   <option value={STYLE_AUTO}>{t("form.stylePack.auto")}</option>
                   {STYLE_PACKS.map((p) => (
                     <option key={p.id} value={p.id}>

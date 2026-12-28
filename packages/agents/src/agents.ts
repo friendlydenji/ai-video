@@ -13,6 +13,7 @@ import { CastOut, FrameReviewOut, ScriptDoctorOut, ScriptOut, ShotPlanOut, Story
 
 export interface EpisodeBrief {
   research?: ResearchContext;
+  photographic?: boolean;
   topic: string;
   lang: string;
   targetSec: number;
@@ -56,7 +57,7 @@ export function artDirector(brief: EpisodeBrief, deps?: AgentDeps): Promise<Agen
       schema: StyleBibleOut,
       system: `You are the art director of an animated YouTube channel. Define a visual style that an image model can reproduce consistently across 100+ frames.
 Rules:
-- Favor stylized illustration over photorealism (cheaper, more consistent, no synthetic-media disclosure).
+- Respect the requested rendering medium. For photographic or cinematic documentary hints, use realistic optics, lighting, anatomy and materials. For illustrated hints, choose a consistent illustration technique.
 - Every frame is a full-bleed video frame. The style must NOT include borders, frames, ornamental margins, panels, page/paper edges or book layouts — even for historical art styles, describe only rendering technique, palette and texture.
 - Never include text, letters, logos or watermarks.`,
       prompt: `Topic: ${brief.topic}\nAudience: ${brief.audience ?? "general"}\nStyle hint: ${brief.styleHint ?? "none — choose what fits the topic"}`,
@@ -106,7 +107,7 @@ Rules:
 - Structure: hook → setup → escalation → midpoint twist → crisis → payoff → short reflection that reframes the hook. Re-hook every 60–90 seconds with an open loop the next beat pays off.
 - Be specific: real names, dates, numbers and places that are well established. Never invent facts; if a detail is uncertain, leave it out.
 - Avoid clichés ("in a world", "little did they know", "changed everything forever"), listicles and calls to subscribe.
-- Every beat names one visual set-piece that a simple flat illustration can show.
+- Every beat names one visual set-piece that a ${brief.photographic ? "documentary photograph" : "simple flat illustration"} can show.
 - Beat durations must sum to the target duration (±10%).
 - Write title, logline, premise, hook and beat summaries in the episode language (${brief.lang}).
 ${RESEARCH_POLICY}`,
@@ -141,7 +142,7 @@ Rules:
 - Open with the story's hook moment, not a greeting. End every scene with a forward pull (a question, a consequence, a "but") that the next scene answers. Use callbacks to earlier details.
 - No filler ("as we all know", "interestingly"), no repetition of the same fact, rhetorical questions at most once per scene, no calls to subscribe.
 - Narration must be speakable: no brackets, emojis, stage directions or URLs. ${NUMBERS_AND_NAMES}
-- visualIntent (English) lists 2–3 concrete visual moments for a simple flat illustration (who is there, what they do, which object matters). location is in English; reuse location names exactly.${lessonsBlock(brief.lessons)}
+- visualIntent (English) lists 2–3 concrete visual moments for a ${brief.photographic ? "documentary photograph" : "simple flat illustration"} (who is there, what they do, which object matters). location is in English; reuse location names exactly.${lessonsBlock(brief.lessons)}
 ${RESEARCH_POLICY}
 ${SCRIPT_CLAIM_POLICY}`,
       prompt: `Story:\n${JSON.stringify(story, null, 2)}${researchBlock(brief.research)}`,

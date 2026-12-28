@@ -201,6 +201,9 @@ importers:
 
   packages/pipeline:
     dependencies:
+      '@xmldom/xmldom':
+        specifier: 0.8.15
+        version: 0.8.15
       '@ys/agents':
         specifier: workspace:*
         version: link:../agents

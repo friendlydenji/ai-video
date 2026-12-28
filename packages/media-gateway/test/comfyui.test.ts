@@ -155,3 +155,39 @@ describe("fillPlaceholders", () => {
     expect(fillPlaceholders(input, { x: 7 })).toEqual({ a: [7, 3, null, true, { b: "ön 7 {{y}} son" }], c: "{{y}}" });
   });
 });
+
+describe("bundled FLUX.2 reference workflow", () => {
+  it("chains all four uploaded reference latents through the guider", async () => {
+    vi.useFakeTimers();
+    try {
+      const graph = {
+        guider: { class_type: "BasicGuider", inputs: { conditioning: ["positive", 0] } },
+        vae: { class_type: "VAELoader", inputs: {} },
+      };
+      let posted: Record<string, { inputs: Record<string, unknown> }> = {};
+      let uploaded = 0;
+      const { fetch } = mockFetch((url, call) => {
+        if (url.endsWith("/upload/image")) return json({ name: `ref-${++uploaded}.png` });
+        if (url.endsWith("/prompt")) {
+          posted = JSON.parse(String(call.body)).prompt;
+          return json({ prompt_id: "job" });
+        }
+        if (url.endsWith("/history/job")) return json({ job: { status: { completed: true }, outputs: {} } });
+        throw new Error(url);
+      });
+      const adapter = new ComfyUiAdapter(spec({ capabilities: ["i2i_multiref"], limits: { maxRefs: 4 },
+        referenceConditioning: { guider: "guider", vae: "vae" } }), graph, BASE);
+      const job = adapter.generate({ capability: "i2i_multiref", quality: "standard", prompt: "Photo",
+        refs: Array.from({ length: 4 }, () => ({ role: "character" as const, bytes: new Uint8Array([1]), mimeType: "image/png" })) }, { fetch });
+      await vi.runAllTimersAsync();
+      await job;
+      expect(uploaded).toBe(4);
+      expect(posted.reference_1_conditioning!.inputs.conditioning).toEqual(["positive", 0]);
+      expect(posted.reference_4_conditioning!.inputs.conditioning).toEqual(["reference_3_conditioning", 0]);
+      expect(posted.guider!.inputs.conditioning).toEqual(["reference_4_conditioning", 0]);
+      expect(graph.guider.inputs.conditioning).toEqual(["positive", 0]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

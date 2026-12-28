@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { CINEMATIC_PHOTO, STYLE_PACKS } from "@ys/core/styles";
 import type { ProductionRoute } from "@ys/core";
 
 type Routes = Record<string, Record<string, ProductionRoute>>;
@@ -17,6 +18,7 @@ type Dashboard = {
   providers: { id: string; local: boolean; capabilities: string[] }[];
 };
 type Episode = {
+  motionMode?: string;
   animationTargets?: Record<string, number>;
   animationSeconds?: Record<string, number>;
   script?: { id: string; narration: string }[];
@@ -73,8 +75,8 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export default function ProductionWorkspace({ localCreation = false, initialChannel, initialChannelName }: {
-  localCreation?: boolean; initialChannel?: string; initialChannelName?: string;
+export default function ProductionWorkspace({ localCreation = false, paidCreation = false, initialChannel, initialChannelName }: {
+  localCreation?: boolean; paidCreation?: boolean; initialChannel?: string; initialChannelName?: string;
 }) {
   const router = useRouter();
   const [dashboard, setDashboard] = useState<Dashboard>();
@@ -87,6 +89,10 @@ export default function ProductionWorkspace({ localCreation = false, initialChan
   const [channelRoutes, setChannelRoutes] = useState<Routes>({});
   const [sceneRoutes, setSceneRoutes] = useState<Routes>({});
   const [sourceKind, setSourceKind] = useState("text");
+  const [paidMode, setPaidMode] = useState(paidCreation);
+  const localDraft = localCreation || !paidMode;
+  const [motionMode, setMotionMode] = useState("vector");
+  const [stylePack, setStylePack] = useState("");
   const [topics, setTopics] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -202,20 +208,37 @@ export default function ProductionWorkspace({ localCreation = false, initialChan
         <form className="space-y-3" onSubmit={onForm((data) => {
           const topics = String(data.get("topics") ?? "").split("\n").map((s) => s.trim()).filter(Boolean);
           const sources = data.getAll("source").map((entry) => { const [id, revision] = String(entry).split("/"); return { id, revision }; });
-          void action<{ ids: string[] }>("episode", { channel, episodes: topics.map((topic) => ({ topic, sources,
+          void action<{ ids: string[] }>("episode", { channel, episodes: topics.map((topic) => ({ topic, sources, motionMode, stylePack: stylePack || undefined,
             render3d: data.get("world") === "on", overrides: { stages: addRoute(data, routes) },
-            localOnly: localCreation, allowPaidDataSharing: !localCreation && data.get("sharing") === "on" })) }, "Episode drafts created.").then((result) => {
+            localOnly: localDraft, allowPaidDataSharing: !localDraft && data.get("sharing") === "on" })) }, "Episode drafts created.").then((result) => {
               if (localCreation && result?.ids.length) router.push(`/production?channel=${encodeURIComponent(channel)}`);
             });
         })}>
           <Label name="Topics, one per line"><textarea className={field} required name="topics" rows={3} value={topics} onChange={(event) => setTopics(event.target.value)} /></Label>
           {!!dashboard?.sources.length && <fieldset><legend>Evidence sources</legend>{dashboard.sources.map((source) =>
             <label className="block text-sm" key={`${source.id}/${source.revision}`}><input type="checkbox" name="source" value={`${source.id}/${source.revision}`} /> {source.title} · {source.kind} · {source.revision.slice(0, 8)}</label>)}</fieldset>}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Label name="Visual style"><select className={field} value={stylePack} onChange={(e) => {
+              setStylePack(e.target.value);
+              if (e.target.value === CINEMATIC_PHOTO) setMotionMode("still");
+            }}>
+              <option value="">Automatic (channel style)</option>
+              {STYLE_PACKS.map((pack) => <option key={pack.id} value={pack.id}>{pack.id === CINEMATIC_PHOTO ? "Ảnh điện ảnh · Cinematic photography" : pack.name.en}</option>)}
+            </select></Label>
+            <Label name="Motion"><select className={field} value={motionMode} onChange={(e) => setMotionMode(e.target.value)}>
+              <option value="vector" disabled={stylePack === CINEMATIC_PHOTO}>Vector animation</option>
+              <option value="still">Still images with camera motion</option>
+            </select></Label>
+          </div>
+          {motionMode === "still" && <p className="text-sm text-muted">Local image generation uses ComfyUI with the configured text-to-image and reference-image workflows.</p>}
+          {!localCreation && <Label name="AI mode"><select className={field} value={paidMode ? "paid" : "local"} onChange={e => {
+            setPaidMode(e.target.value === "paid"); setRoutes({});
+          }}><option value="local">Local AI</option><option value="paid">Paid / mixed AI</option></select></Label>}
           <h3 className="font-medium">Episode provider overrides</h3>
-          <RouteFields models={tools} localOnly={localCreation} /><RouteList routes={routes} />
+          <RouteFields key={String(localDraft)} models={tools} localOnly={localDraft} /><RouteList routes={routes} />
           <button type="button" className={btn} onClick={(event) => { if (event.currentTarget.form) setRoutes(addRoute(new FormData(event.currentTarget.form), routes)); }}>Add route</button>
-          <label className="block text-sm"><input type="checkbox" name="world" /> Use 3D for planned scenes</label>
-          {!localCreation && <label className="block text-sm"><input type="checkbox" name="sharing" /> Approve sharing inputs with the paid providers selected for these episodes.</label>}
+          {motionMode === "vector" && <label className="block text-sm"><input type="checkbox" name="world" /> Use 3D for planned scenes</label>}
+          {!localDraft && <label className="block text-sm"><input type="checkbox" name="sharing" /> Approve sharing inputs with the paid providers selected for these episodes.</label>}
           <button className="btn-primary" disabled={busy}>Create drafts</button>
         </form>
       </section>
@@ -250,9 +273,9 @@ export default function ProductionWorkspace({ localCreation = false, initialChan
         <Label name="Scene"><select className={field} required value={scene} onChange={(e) => { setScene(e.target.value); setSceneRoutes(episode.sceneRoutes[e.target.value] ?? {}); }}>
           <option value="">Choose a scene</option>{episode.script.map((entry) => <option key={entry.id} value={entry.id}>{entry.id} · {entry.narration.slice(0, 75)}</option>)}</select></Label>
         {scene && <>
-          <Label name="Animation engine"><select className={field} name="engine" key={scene} defaultValue={episode.sceneEngines?.[scene] ?? "2d"}>
+          {episode.motionMode !== "still" && <Label name="Animation engine"><select className={field} name="engine" key={scene} defaultValue={episode.sceneEngines?.[scene] ?? "2d"}>
             <option value="2d">2D rig</option><option value="motion">Motion graphics</option><option value="3d">3D</option><option value="ai-video">AI video</option>
-          </select></Label>
+          </select></Label>}
           <RouteFields models={tools} /><RouteList routes={sceneRoutes} />
           <button type="button" className={btn} onClick={(event) => { if (event.currentTarget.form) setSceneRoutes(addRoute(new FormData(event.currentTarget.form), sceneRoutes)); }}>Add route</button>
           <button type="button" className={btn} onClick={() => setSceneRoutes({})}>Clear overrides</button>

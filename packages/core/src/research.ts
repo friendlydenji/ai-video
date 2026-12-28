@@ -43,6 +43,7 @@ export const ScriptClaim = z.object({
   sourceIds: z.array(id).max(8).describe("Only source ids from the supplied research context; empty when unsupported"),
 });
 export type ResearchContext = {
+  bookOverview?: string;
   sources: Pick<ResearchSource, "id" | "title" | "url" | "excerpt" | "locator">[];
   totalSources: number; omittedSources: number;
   claims: Pick<ResearchClaim, "statement" | "kind" | "links">[];

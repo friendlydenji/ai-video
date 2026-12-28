@@ -25,22 +25,31 @@ export async function createProductionEpisode(store: AssetStore, channelId: stri
   if (options.localOnly) assertLocalProfile(profile);
   const state = newEpisodeState(await withBankChoice(store, {
     topic: options.topic, lang: channel.language, targetSec: channel.minutes * 60, tier: "economy",
-    motionMode: "vector", aiClipRatio: 0.05, budgetUsd: 0, autoApprove: false,
+    motionMode: options.motionMode, stylePack: options.stylePack, aiClipRatio: options.motionMode === "still" ? 0 : 0.05, budgetUsd: 0, autoApprove: false,
     music: false, sfx: false, short: true, qa: true, realism: false, reverseViews: false,
     setDressing: false, captions: true,
     world: options.render3d, styleHint: [channel.style, `Audience: ${channel.audience}`].filter(Boolean).join(". "),
-    presenter: channel.presenter, voiceId: channel.voiceId, series: channel.name,
+    presenter: options.motionMode === "vector" ? channel.presenter : undefined, voiceId: channel.voiceId, series: channel.name,
     width: 1920, height: 1080, fps: 30, production: profile,
   }));
+  state.productionSources = options.sources;
   state.productionShortCount = channel.shorts;
   const evidence = await retrieveProductionEvidence(store, channelId, options.sources, options.topic);
   const normalized = options.topic.toLowerCase().normalize("NFKC").replace(/\s+/g, " ");
   state.id = `prod-${createHash("sha256").update(JSON.stringify([channelId, normalized])).digest("hex").slice(0, 26)}`;
+  if (options.stylePack && state.input.stylePack !== options.stylePack) {
+    throw new Error("The channel presenter requires its original vector style. Use a matching style or a channel without a presenter.");
+  }
   const release = await acquireLock(store, state.id);
   try {
     if (await store.get(`episodes/${state.id}/state.json`)) {
       const existing = await new EpisodeRepo(store).load(state.id);
       if (options.localOnly) assertLocalProfile(ProductionProfile.parse(existing.input.production));
+      if (existing.input.motionMode !== options.motionMode || existing.input.stylePack !== state.input.stylePack
+        || (existing.productionSources !== undefined && JSON.stringify(existing.productionSources) !== JSON.stringify(options.sources))
+        || (existing.productionSources === undefined && options.sources.length > 0)) {
+        throw new Error("A draft for this topic already exists with different settings. Enter a different episode topic or use another channel.");
+      }
       return existing;
     }
     await initializeResearch(store, state.id, evidence);
@@ -77,6 +86,7 @@ export async function editProductionScene(
   try {
     const state = await repo.load(id);
     if (!state.input.production || !state.script?.scenes.some((scene) => scene.id === sceneId)) throw new Error("Production scene not found.");
+    if (engine && state.input.motionMode === "still") throw new Error("Still episodes use camera motion on generated images.");
     const overrides = ProductionOverrides.parse({ scenes: { [sceneId]: rawOverrides } }).scenes[sceneId]!;
     const current = state.input.production.overrides.scenes[sceneId];
     const shotsChanged = JSON.stringify(current?.shots) !== JSON.stringify(overrides.shots);
